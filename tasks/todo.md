@@ -133,14 +133,14 @@
 
 ## Phase 4 — 제출 + 추론
 
-- [ ] **T9. `EmotionEngine` 인터페이스 + `FakeEngine`** (S · 의존 T1)
+- [x] **T9. `EmotionEngine` 인터페이스 + `FakeEngine`** (S · 의존 T1)
   - 파일: `app/inference/engine.py`, `tests/conftest.py`, `tests/unit/test_engine_boundary.py`
   - 수용 기준
-    - [ ] `Prediction(status, probs)` + `EmotionEngine` Protocol만 게임 로직에 노출
-    - [ ] 게임 로직 어디에도 `torch`·`mediapipe` 임포트가 없음 (테스트로 강제)
-    - [ ] `FakeEngine`이 고정 확률 / `no_face` / `failed`를 모두 낼 수 있음
+    - [x] `Prediction(status, probs)` + `EmotionEngine` Protocol만 게임 로직에 노출
+    - [x] 게임 로직 어디에도 `torch`·`mediapipe` 임포트가 없음 (테스트로 강제)
+    - [x] `FakeEngine`이 고정 확률 / `no_face` / `failed`를 모두 낼 수 있음
   - 검증
-    - [ ] `pytest tests/unit/test_engine_boundary.py -q`
+    - [x] `pytest tests/unit/test_engine_boundary.py -q`
 
 - [ ] **T10. `POST /api/rounds/{round_id}/submissions`** (M · 의존 T5·T8·T9)
   - 파일: `app/api/submission.py`, `app/store/round.py`, `tests/integration/test_submission.py`
