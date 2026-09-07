@@ -8,6 +8,7 @@ from app.api.errors import GameError
 from app.api.schemas import RoomStateResponse
 from app.api.session import build_room_state
 from app.deps import RedisDep, UuidDep
+from app.realtime.server import broadcast_room_state
 from app.store.room import acquire_slot
 
 router = APIRouter(prefix="/api")
@@ -37,5 +38,8 @@ async def join(request: Request, uuid: UuidDep, redis: RedisDep) -> RoomStateRes
     if not result.ok:
         status, message = _REFUSALS[result.code]
         raise GameError(status, result.code, message)
+
+    # 참가자 수와 접수 마감이 바뀌었으니 전원에게 알린다.
+    await broadcast_room_state()
 
     return await build_room_state(redis, uuid, settings.room_capacity)

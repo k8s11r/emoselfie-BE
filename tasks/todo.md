@@ -89,16 +89,16 @@
 
 ## Phase 3 — 실시간 + 상태 머신
 
-- [ ] **T6. Socket.IO 서버 + `room:state` 발행** (M · 의존 T5)
+- [x] **T6. Socket.IO 서버 + `room:state` 발행** (M · 의존 T5)
   - 파일: `app/realtime/server.py`, `app/realtime/events.py`, `tests/integration/test_socket_broadcast.py`
   - 수용 기준
-    - [ ] `AsyncServer` + `AsyncRedisManager`, `/socket.io`에 마운트
-    - [ ] 연결 직후 `room:state` 1회 수신
-    - [ ] 서버→클라 단방향 — 클라이언트 이벤트 핸들러를 두지 않음
-    - [ ] 핸드셰이크 쿠키로 uuid 식별
-    - [ ] **8001에서 join하면 8002에 붙은 소켓도 같은 payload 수신**
+    - [x] `AsyncServer` + `AsyncRedisManager`, `/socket.io`에 마운트
+    - [x] 연결 직후 `room:state` 1회 수신
+    - [x] 서버→클라 단방향 — 클라이언트 이벤트 핸들러를 두지 않음
+    - [x] 핸드셰이크 쿠키로 uuid 식별
+    - [x] **8001에서 join하면 8002에 붙은 소켓도 같은 payload 수신**
   - 검증
-    - [ ] 8001·8002 동시 기동 후 `pytest tests/integration/test_socket_broadcast.py -q`
+    - [x] 8001·8002 동시 기동 후 `pytest tests/integration/test_socket_broadcast.py -q`
 
 - [ ] **T7. 접수 창 타이밍 + `POST /api/start`** (S · 의존 T5·T6)
   - 파일: `app/game/state.py`, `app/api/room.py`, `tests/unit/test_collect_window.py`, `tests/integration/test_start.py`

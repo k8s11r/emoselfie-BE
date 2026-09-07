@@ -6,3 +6,4 @@ pytest==8.4.2
 pytest-asyncio==1.2.0
 pytest-cov==7.0.0
 httpx==0.28.1          # fastapi.testclient가 요구
+aiohttp==3.13.2        # socketio.AsyncClient의 websocket 전송 (멀티 인스턴스 테스트)

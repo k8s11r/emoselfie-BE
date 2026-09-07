@@ -1,0 +1,58 @@
+"""Socket.IO 이벤트 페이로드와 발행 함수 (SPEC 10장).
+
+**서버 → 클라이언트 단방향이다.** 클라이언트는 소켓으로 아무것도 보내지 않는다
+(제출·시작은 HTTP).
+
+`room:state`는 방 전체 브로드캐스트라 **1인용 값을 실을 수 없다.** 수신자마다
+달라지는 `submitted`·`is_first_joiner`·`emotion`은 9장의 방 상태 응답으로만
+내려간다.
+"""
+
+from __future__ import annotations
+
+import socketio
+from pydantic import BaseModel
+from redis.asyncio import Redis
+
+from app.clock import now_ms
+from app.game.state import Phase
+from app.store import room
+
+ROOM_STATE = "room:state"
+
+
+class RoomStatePayload(BaseModel):
+    phase: Phase
+    participant_count: int
+    capacity: int
+    collect_deadline: int | None
+    submit_deadline: int | None
+    result_deadline: int | None
+    round_id: str | None
+    server_now: int
+
+
+async def build_room_state_payload(redis: Redis, capacity: int) -> RoomStatePayload:
+    snapshot = await room.read_snapshot(redis)
+    return RoomStatePayload(
+        phase=snapshot.phase,
+        participant_count=snapshot.participant_count,
+        capacity=capacity,
+        collect_deadline=snapshot.collect_deadline,
+        submit_deadline=snapshot.submit_deadline,
+        result_deadline=snapshot.result_deadline,
+        round_id=snapshot.round_id,
+        server_now=now_ms(),
+    )
+
+
+async def publish_room_state(
+    sio: socketio.AsyncServer, redis: Redis, capacity: int, *, to: str | None = None
+) -> None:
+    """상태·참가자·마감이 바뀔 때마다 발행한다.
+
+    접수 창 연장도 이 이벤트의 `collect_deadline` 갱신으로 표현하며 별도
+    이벤트를 두지 않는다. `to`를 주면 그 소켓에만 보낸다(연결 직후 1회).
+    """
+    payload = await build_room_state_payload(redis, capacity)
+    await sio.emit(ROOM_STATE, payload.model_dump(mode="json"), to=to)
