@@ -17,6 +17,12 @@ from app.store import keys
 
 TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 
+# 앱도 같은 테스트 DB를 보게 한다. 픽스처의 클라이언트를 app.state에 끼워넣으면
+# TestClient가 자기 이벤트 루프에서 그 클라이언트를 쓰다가 "attached to a
+# different loop"로 깨진다. 앱은 자기 루프에서 자기 클라이언트를 만들게 두고,
+# 가리키는 DB만 맞춘다. (환경변수가 .env보다 우선한다)
+os.environ["REDIS_URL"] = TEST_REDIS_URL
+
 
 @pytest_asyncio.fixture
 async def redis() -> AsyncIterator[Redis]:

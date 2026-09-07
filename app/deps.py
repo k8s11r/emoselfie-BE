@@ -6,7 +6,9 @@ Redis 클라이언트는 프로세스당 하나를 만들어 app.state에 둔다
 
 from __future__ import annotations
 
-from fastapi import Request
+from typing import Annotated
+
+from fastapi import Depends, Request
 from redis.asyncio import Redis
 
 
@@ -24,3 +26,13 @@ def create_redis(url: str) -> Redis:
 def get_redis(request: Request) -> Redis:
     """FastAPI 의존성. lifespan이 올려둔 클라이언트를 그대로 넘긴다."""
     return request.app.state.redis
+
+
+def get_uuid(request: Request) -> str:
+    """미들웨어가 확인·발급한 쿠키 UUID."""
+    return request.state.uuid
+
+
+# 라우터에서 쓰는 의존성 별칭. `x: RedisDep`처럼 애노테이션으로 받는다.
+RedisDep = Annotated[Redis, Depends(get_redis)]
+UuidDep = Annotated[str, Depends(get_uuid)]

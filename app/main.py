@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import health, session
 from app.config import get_settings
 from app.deps import create_redis
 
@@ -32,4 +32,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="emoselfie-BE", lifespan=lifespan)
+app.add_middleware(session.UuidCookieMiddleware)
 app.include_router(health.router)
+app.include_router(session.router)

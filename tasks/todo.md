@@ -53,18 +53,18 @@
 
 ## Phase 2 — 입장 경로 (최고 위험 구간)
 
-- [ ] **T4. 쿠키 UUID 미들웨어 + `GET /api/state`** (S · 의존 T1·T3)
+- [x] **T4. 쿠키 UUID 미들웨어 + `GET /api/state`** (S · 의존 T1·T3)
   - 파일: `app/api/session.py`, `app/deps.py`, 응답 모델, `tests/integration/test_session.py`
   - 수용 기준
-    - [ ] 쿠키 없으면 UUID v4 발급 — `HttpOnly`, `SameSite=Lax`, `Max-Age=1년`, `Secure`는 `COOKIE_SECURE`로 분기
-    - [ ] 모든 응답에 `server_now` (epoch ms)
-    - [ ] **SPEC §9 "방 상태 응답 형태"를 그대로 반환** — `me.{uuid, participant_id, joined, is_first_joiner, submitted}` 포함
-    - [ ] `emotion`은 `playing` 진입 전까지 `null` (주제가 미리 새어나가지 않음)
-    - [ ] `round_id`·각 `*_deadline`은 해당 단계가 아니면 `null`
-    - [ ] `idle` 상태를 정상 반환 (`me.joined=false`, `me.participant_id=null`)
+    - [x] 쿠키 없으면 UUID v4 발급 — `HttpOnly`, `SameSite=Lax`, `Max-Age=1년`, `Secure`는 `COOKIE_SECURE`로 분기
+    - [x] 모든 응답에 `server_now` (epoch ms)
+    - [x] **SPEC §9 "방 상태 응답 형태"를 그대로 반환** — `me.{uuid, participant_id, joined, is_first_joiner, submitted}` 포함
+    - [x] `emotion`은 `playing` 진입 전까지 `null` (주제가 미리 새어나가지 않음)
+    - [x] `round_id`·각 `*_deadline`은 해당 단계가 아니면 `null`
+    - [x] `idle` 상태를 정상 반환 (`me.joined=false`, `me.participant_id=null`)
   - 검증
-    - [ ] `pytest tests/integration/test_session.py -q`
-    - [ ] `curl -i :8001/api/state` → Set-Cookie 속성 육안 확인
+    - [x] `pytest tests/integration/test_session.py -q`
+    - [x] `curl -i :8001/api/state` → Set-Cookie 속성 육안 확인
 
 - [ ] **T5. 슬롯 Lua + `POST /api/join`** (M · 의존 T3·T4) ← **가장 위험**
   - 파일: `app/store/scripts/acquire_slot.lua`, `app/store/room.py`, `app/api/room.py`, `app/game/state.py`, `tests/integration/test_join_concurrency.py`
