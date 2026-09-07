@@ -12,15 +12,23 @@ from fastapi import FastAPI
 
 from app.api import health
 from app.config import get_settings
+from app.deps import create_redis
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # 모델은 프로세스당 1회 startup에서 로드한다 (BE 가이드 18장).
     # 로드가 붙기 전까지 readyz는 503을 유지한다.
+    settings = get_settings()
+    app.state.settings = settings
     app.state.model_ready = False
-    app.state.settings = get_settings()
-    yield
+
+    # 지연 연결이라 여기서 Redis에 접속하지 않는다.
+    app.state.redis = create_redis(settings.redis_url)
+    try:
+        yield
+    finally:
+        await app.state.redis.aclose()
 
 
 app = FastAPI(title="emoselfie-BE", lifespan=lifespan)

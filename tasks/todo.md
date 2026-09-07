@@ -33,21 +33,21 @@
   - 검증
     - [x] `pytest tests/unit/test_scoring.py tests/unit/test_emotions.py -q` (Redis 불필요)
 
-- [ ] **T3. Redis 연결 + 키 네임스페이스 + 분산 락** (S · 의존 T1)
+- [x] **T3. Redis 연결 + 키 네임스페이스 + 분산 락** (S · 의존 T1)
   - 파일: `app/store/keys.py`, `app/store/lock.py`, `app/deps.py`, `tests/integration/test_lock.py`
   - 수용 기준
-    - [ ] 모든 키에 `emoselfie:` 접두사와 TTL
-    - [ ] `SET NX PX 5000` 기반 락, 두 클라이언트가 동시에 잡지 못함
-    - [ ] 소유 토큰이 다르면 해제되지 않음
+    - [x] 모든 키에 `emoselfie:` 접두사와 TTL
+    - [x] `SET NX PX 5000` 기반 락, 두 클라이언트가 동시에 잡지 못함
+    - [x] 소유 토큰이 다르면 해제되지 않음
   - 검증
-    - [ ] `docker run -d --name emoselfie-redis -p 6379:6379 redis:7-alpine`
-    - [ ] `pytest tests/integration/test_lock.py -q`
+    - [x] `docker run -d --name emoselfie-redis -p 6379:6379 redis:7-alpine`
+    - [x] `pytest tests/integration/test_lock.py -q`
 
 ### ✅ 체크포인트 A — 기반
-- [ ] 서버 기동, `/healthz` 200
-- [ ] `ruff check` · `pytest` 클린
-- [ ] 채점 단위 테스트 통과 (Redis 없이)
-- [ ] 분산 락 상호배제 통합 테스트 통과
+- [x] 서버 기동, `/healthz` 200
+- [x] `ruff check` · `pytest` 클린
+- [x] 채점 단위 테스트 통과 (Redis 없이)
+- [x] 분산 락 상호배제 통합 테스트 통과
 
 ---
 
