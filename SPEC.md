@@ -327,9 +327,13 @@ class Submission(BaseModel):
 
 
 def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
-    """주제 감정 확률 내림차순, 동점은 선제출 우선."""
+    """표시 점수 내림차순, 동점은 선제출 우선 (11장).
+
+    정렬 키는 원시 확률이 아니라 반올림된 `target_score`다. 화면에 48.8로
+    똑같이 보이는 두 사람의 순서를 "먼저 낸 쪽이 위"로 설명할 수 있어야 한다.
+    """
     scored = [s for s in subs if s.status == SubmissionStatus.OK and s.probs]
-    scored.sort(key=lambda s: (-s.probs[emotion_idx], s.submitted_at))
+    scored.sort(key=lambda s: (-target_score(s.probs[emotion_idx]), s.submitted_at))
     ...
 ```
 

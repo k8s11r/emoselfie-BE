@@ -23,15 +23,15 @@
     - [x] `ruff check app tests` 클린
     - [x] `curl :8001/healthz`
 
-- [ ] **T2. 감정 라벨 상수 + 채점 규칙** (S · 의존 없음 — T1과 병렬 가능)
+- [x] **T2. 감정 라벨 상수 + 채점 규칙** (S · 의존 없음 — T1과 병렬 가능)
   - 파일: `app/game/emotions.py`, `app/game/scoring.py`, `tests/unit/test_emotions.py`, `tests/unit/test_scoring.py`
   - 수용 기준
-    - [ ] 7종 idx·엔진 라벨·표시명·이모지·색이 SPEC §7 표와 정확히 일치 (다른 곳에서 재정의 없음)
-    - [ ] `target_score` = `probs[emotion_idx] × 100`, 소수 첫째 자리
-    - [ ] 동점이면 먼저 제출한 쪽이 상위
-    - [ ] `no_face`·`failed`·`missed`는 순위에서 빠지고 `excluded`로 분리
+    - [x] 7종 idx·엔진 라벨·표시명·이모지·색이 SPEC §7 표와 정확히 일치 (다른 곳에서 재정의 없음)
+    - [x] `target_score` = `probs[emotion_idx] × 100`, 소수 첫째 자리
+    - [x] 동점이면 먼저 제출한 쪽이 상위
+    - [x] `no_face`·`failed`·`missed`는 순위에서 빠지고 `excluded`로 분리
   - 검증
-    - [ ] `pytest tests/unit/test_scoring.py tests/unit/test_emotions.py -q` (Redis 불필요)
+    - [x] `pytest tests/unit/test_scoring.py tests/unit/test_emotions.py -q` (Redis 불필요)
 
 - [ ] **T3. Redis 연결 + 키 네임스페이스 + 분산 락** (S · 의존 T1)
   - 파일: `app/store/keys.py`, `app/store/lock.py`, `app/deps.py`, `tests/integration/test_lock.py`
