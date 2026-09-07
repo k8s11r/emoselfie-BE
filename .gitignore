@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# 테스트·커버리지
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# 모델 가중치는 커밋하지 않는다 (DECISIONS-MVP.md L-10)
+*.pt
+*.tflite
+
+# .env는 커밋하지 않고 .env.example만 커밋한다 (DECISIONS-MVP.md L-12)
+.env
+.env.*
+!.env.example
+
+# macOS
+.DS_Store
+._*
+
+# 에디터
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,30 @@
+# 런타임 의존성
+# ML 스택은 DECISIONS-MVP.md L-7의 검증된 조합을 그대로 고정한다. 임의로 올리지 않는다.
+
+# --- Web / Realtime ---
+fastapi==0.118.0
+uvicorn[standard]==0.37.0
+python-socketio==5.13.0
+python-multipart==0.0.20
+
+# --- Validation / Config ---
+pydantic==2.13.5
+pydantic-settings==2.11.0
+
+# --- Store ---
+# python-socketio의 AsyncRedisManager도 이 패키지를 쓴다
+redis[hiredis]==6.4.0
+
+# --- ML (DECISIONS L-7 검증 조합 / 변경 금지) ---
+# 컨테이너에서 torch는 CPU 전용 인덱스로 설치한다:
+#   pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.8.0
+torchvision==0.23.0
+numpy==2.0.2
+pillow==10.4.0
+huggingface_hub==0.36.2
+
+# linux arm64에는 0.10.35 휠이 없다 (DECISIONS K-6).
+# macOS arm64는 platform_machine이 "arm64"라 아래 분기에서 0.10.35를 받는다.
+mediapipe==0.10.35; platform_machine != "aarch64"
+mediapipe==0.10.18; platform_machine == "aarch64"

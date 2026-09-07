@@ -9,19 +9,19 @@
 
 ## Phase 1 — 기반
 
-- [ ] **T1. 프로젝트 뼈대 + 설정 + 헬스체크** (M · 의존 없음)
+- [x] **T1. 프로젝트 뼈대 + 설정 + 헬스체크** (M · 의존 없음)
   - 파일: `requirements.txt`, `ruff.toml`, `pytest.ini`, `.env.example`, `.gitignore`, `app/main.py`, `app/config.py`, `app/api/health.py`
   - 수용 기준
-    - [ ] `~/.pyenv/versions/3.12.7/bin/python -m venv .venv` — `python --version`이 3.12.7
-    - [ ] `requirements.txt`가 DECISIONS L-7 고정 버전과 정확히 일치 (mediapipe는 `platform_machine` 마커로 arm64 → 0.10.18 분기)
-    - [ ] `uvicorn app.main:app --port 8001` 기동
-    - [ ] `GET /healthz` → 200
-    - [ ] `GET /readyz` → 503 (모델 미로드 상태)
-    - [ ] `app/config.py`가 SPEC §5 타이밍 기본값 전부를 환경변수로 노출
+    - [x] `~/.pyenv/versions/3.12.7/bin/python -m venv .venv` — `python --version`이 3.12.7
+    - [x] `requirements.txt`가 DECISIONS L-7 고정 버전과 정확히 일치 (mediapipe는 `platform_machine` 마커로 arm64 → 0.10.18 분기)
+    - [x] `uvicorn app.main:app --port 8001` 기동
+    - [x] `GET /healthz` → 200
+    - [x] `GET /readyz` → 503 (모델 미로드 상태)
+    - [x] `app/config.py`가 SPEC §5 타이밍 기본값 전부를 환경변수로 노출
   - 검증
-    - [ ] `pytest tests/unit/test_typing_compat.py -q` — `list[float] | None`이 Pydantic 모델에서 동작 (3.9 회귀 방지용 가드)
-    - [ ] `ruff check app tests` 클린
-    - [ ] `curl :8001/healthz`
+    - [x] `pytest tests/unit/test_typing_compat.py -q` — `list[float] | None`이 Pydantic 모델에서 동작 (3.9 회귀 방지용 가드)
+    - [x] `ruff check app tests` 클린
+    - [x] `curl :8001/healthz`
 
 - [ ] **T2. 감정 라벨 상수 + 채점 규칙** (S · 의존 없음 — T1과 병렬 가능)
   - 파일: `app/game/emotions.py`, `app/game/scoring.py`, `tests/unit/test_emotions.py`, `tests/unit/test_scoring.py`
