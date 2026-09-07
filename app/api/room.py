@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from app.api.errors import GameError
 from app.api.schemas import RoomStateResponse
 from app.api.session import build_room_state
+from app.clock import now_ms
 from app.deps import RedisDep, UuidDep
+from app.game.state import Phase
 from app.realtime.server import broadcast_room_state
-from app.store.room import acquire_slot
+from app.store import keys
+from app.store.room import acquire_slot, read_snapshot
 
 router = APIRouter(prefix="/api")
 
@@ -33,6 +36,8 @@ async def join(request: Request, uuid: UuidDep, redis: RedisDep) -> RoomStateRes
         uuid=uuid,
         capacity=settings.room_capacity,
         collect_window_ms=settings.collect_window_sec * 1000,
+        collect_extend_ms=settings.collect_extend_sec * 1000,
+        collect_max_ms=settings.collect_max_sec * 1000,
     )
 
     if not result.ok:
@@ -43,3 +48,26 @@ async def join(request: Request, uuid: UuidDep, redis: RedisDep) -> RoomStateRes
     await broadcast_room_state()
 
     return await build_room_state(redis, uuid, settings.room_capacity)
+
+
+@router.post("/start", status_code=204)
+async def start(request: Request, uuid: UuidDep, redis: RedisDep) -> Response:
+    """접수 창을 즉시 끝낸다. 첫 입장자만 호출할 수 있다 (C-3).
+
+    여기서 phase를 직접 바꾸지 않고 마감 시각만 당긴다. 전이는 `lock:transition`을
+    잡은 Pod가 마감 감시 루프에서 1회만 수행해야 하므로(SPEC 6장), 전이 경로를
+    하나로 유지한다.
+    """
+    snapshot = await read_snapshot(redis)
+
+    if snapshot.phase != Phase.COLLECTING:
+        raise GameError(409, "WRONG_PHASE", "collect window is not open")
+
+    first = snapshot.first_joiner()
+    if first is None or first.uuid != uuid:
+        raise GameError(403, "NOT_FIRST_JOINER", "only the first joiner can start")
+
+    await redis.hset(keys.room_state(), "collect_deadline", now_ms())
+    await broadcast_room_state()
+
+    return Response(status_code=204)

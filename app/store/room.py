@@ -113,6 +113,8 @@ async def acquire_slot(
     uuid: str,
     capacity: int,
     collect_window_ms: int,
+    collect_extend_ms: int,
+    collect_max_ms: int,
 ) -> SlotResult:
     """정원 확인·재입장·슬롯 증가·참가자 등록을 Lua 한 번으로 끝낸다.
 
@@ -129,6 +131,8 @@ async def acquire_slot(
         now_ms(),
         capacity,
         collect_window_ms,
+        collect_extend_ms,
+        collect_max_ms,
         keys.ROOM_TTL_SEC,
     )
     return SlotResult(code=code, participant_id=participant_id or None)

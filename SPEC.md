@@ -134,7 +134,9 @@ result ──result_deadline(20초) | 관리자 리셋──→ idle
 | 이탈 grace | 15초 | `DISCONNECT_GRACE_SEC` |
 
 - 모든 마감은 **서버가 계산한 절대 시각(epoch ms)** 이며, 클라이언트 시각은 어떤 판단에도 쓰지 않는다.
-- 접수 창 연장은 상한을 넘지 않는다. `min(now + EXTEND, first_join + MAX)`.
+- 접수 창은 **사람이 들어올 때마다 연장**되며 상한을 넘지 않는다: `min(collect_deadline + EXTEND, first_join + MAX)` (DECISIONS C-1).
+  기준은 `now`가 아니라 **현재 마감 시각**이다. `now + EXTEND`로 잡으면 입장할수록 창이 짧아져 연장이 아니라 단축이 된다.
+- **재입장은 연장하지 않는다.** 새로 들어온 사람이 아니다 (B-3).
 - `playing` 이후 입장 시도는 거부한다(`GAME_IN_PROGRESS`).
 
 ---

@@ -6,7 +6,8 @@
 --
 -- KEYS[1] room:state   KEYS[2] room:participants   KEYS[3] room:slots
 -- ARGV[1] uuid  ARGV[2] now_ms  ARGV[3] capacity
--- ARGV[4] collect_window_ms     ARGV[5] room_ttl_sec
+-- ARGV[4] collect_window_ms  ARGV[5] collect_extend_ms  ARGV[6] collect_max_ms
+-- ARGV[7] room_ttl_sec
 --
 -- 반환: {code, participant_id}  code = OK | ROOM_FULL | GAME_IN_PROGRESS
 
@@ -15,7 +16,9 @@ local uuid = ARGV[1]
 local now = tonumber(ARGV[2])
 local capacity = tonumber(ARGV[3])
 local collect_window_ms = tonumber(ARGV[4])
-local room_ttl_sec = tonumber(ARGV[5])
+local collect_extend_ms = tonumber(ARGV[5])
+local collect_max_ms = tonumber(ARGV[6])
+local room_ttl_sec = tonumber(ARGV[7])
 
 local phase = redis.call('HGET', state_key, 'phase')
 if phase == false then
@@ -53,6 +56,18 @@ if phase == 'idle' then
     'phase', 'collecting',
     'first_join_at', now,
     'collect_deadline', now + collect_window_ms)
+else
+  -- 새 참가자마다 접수 창을 연장한다 (C-1). 기준은 now가 아니라 현재 마감
+  -- 시각이다. now + extend로 잡으면 입장할수록 창이 짧아진다.
+  -- 재입장은 위에서 이미 반환했으므로 여기 오지 않는다.
+  local first_join_at = tonumber(redis.call('HGET', state_key, 'first_join_at')) or now
+  local current = tonumber(redis.call('HGET', state_key, 'collect_deadline')) or now
+  local extended = current + collect_extend_ms
+  local capped = first_join_at + collect_max_ms
+  if extended > capped then
+    extended = capped
+  end
+  redis.call('HSET', state_key, 'collect_deadline', extended)
 end
 
 -- 모든 키에 TTL을 둔다. 서버가 죽어도 방이 영구히 잠기지 않아야 한다.

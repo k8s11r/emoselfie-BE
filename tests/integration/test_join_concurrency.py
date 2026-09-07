@@ -32,7 +32,14 @@ def _cookie(uuid: str) -> dict[str, str]:
 
 
 async def _acquire(redis: Redis, uuid: str) -> SlotResult:
-    return await acquire_slot(redis, uuid=uuid, capacity=CAPACITY, collect_window_ms=20_000)
+    return await acquire_slot(
+        redis,
+        uuid=uuid,
+        capacity=CAPACITY,
+        collect_window_ms=20_000,
+        collect_extend_ms=5_000,
+        collect_max_ms=40_000,
+    )
 
 
 # --- 저장소 수준: Lua 원자성 ---

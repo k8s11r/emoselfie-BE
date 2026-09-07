@@ -100,16 +100,16 @@
   - 검증
     - [x] 8001·8002 동시 기동 후 `pytest tests/integration/test_socket_broadcast.py -q`
 
-- [ ] **T7. 접수 창 타이밍 + `POST /api/start`** (S · 의존 T5·T6)
+- [x] **T7. 접수 창 타이밍 + `POST /api/start`** (S · 의존 T5·T6)
   - 파일: `app/game/state.py`, `app/api/room.py`, `tests/unit/test_collect_window.py`, `tests/integration/test_start.py`
   - 수용 기준
-    - [ ] 첫 입장 시 `now + COLLECT_WINDOW_SEC(20s)`
-    - [ ] 입장당 `min(now + EXTEND(5s), first_join + MAX(40s))` — 상한 준수
-    - [ ] 첫 입장자만 `/api/start` 가능, 아니면 403 `NOT_FIRST_JOINER`
-    - [ ] `collecting`이 아니면 409 `WRONG_PHASE`
-    - [ ] 연장은 별도 이벤트 없이 `room:state`의 `collect_deadline` 갱신으로만 표현
+    - [x] 첫 입장 시 `now + COLLECT_WINDOW_SEC(20s)`
+    - [x] 입장당 `min(now + EXTEND(5s), first_join + MAX(40s))` — 상한 준수
+    - [x] 첫 입장자만 `/api/start` 가능, 아니면 403 `NOT_FIRST_JOINER`
+    - [x] `collecting`이 아니면 409 `WRONG_PHASE`
+    - [x] 연장은 별도 이벤트 없이 `room:state`의 `collect_deadline` 갱신으로만 표현
   - 검증
-    - [ ] `pytest tests/unit/test_collect_window.py tests/integration/test_start.py -q`
+    - [x] `pytest tests/unit/test_collect_window.py tests/integration/test_start.py -q`
 
 - [ ] **T8. 마감 감시 루프 + `collecting → playing`** (M · 의존 T6·T7)
   - 파일: `app/game/scheduler.py`, `app/realtime/events.py`, `tests/integration/test_transition_once.py`
