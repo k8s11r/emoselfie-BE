@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import socketio
 from pydantic import BaseModel
 from redis.asyncio import Redis
@@ -23,6 +25,7 @@ from app.store import room
 ROOM_STATE = "room:state"
 ROUND_REVEALED = "round:revealed"
 ROUND_FINALIZED = "round:finalized"
+ROOM_RESET = "room:reset"
 
 
 class RoomStatePayload(BaseModel):
@@ -94,3 +97,19 @@ async def publish_round_finalized(sio: socketio.AsyncServer, result: RoundResult
     `viewer_uuid=None` 호출 — `room:state`가 1인용 값을 뺀 것과 같은 제약).
     """
     await sio.emit(ROUND_FINALIZED, result.model_dump(mode="json"))
+
+
+class RoomResetPayload(BaseModel):
+    """`idle` 복귀 시 발행 (SPEC 10장).
+
+    FE는 이 이벤트를 받으면 CameraIntro로 돌아가되, 이미 허용된 카메라
+    권한은 다시 묻지 않는다 (FE SPEC 5장).
+    """
+
+    reason: Literal["auto", "admin"]
+
+
+async def publish_room_reset(
+    sio: socketio.AsyncServer, *, reason: Literal["auto", "admin"]
+) -> None:
+    await sio.emit(ROOM_RESET, RoomResetPayload(reason=reason).model_dump(mode="json"))

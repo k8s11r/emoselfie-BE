@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health, result, room, session, submission
+from app.api import admin, health, result, room, session, submission
 from app.api.errors import GameError, game_error_handler
 from app.config import get_settings
 from app.deps import create_redis, create_redis_bytes
@@ -85,5 +85,6 @@ app.include_router(session.router)
 app.include_router(room.router)
 app.include_router(submission.router)
 app.include_router(result.router)
+app.include_router(admin.router)
 app.add_exception_handler(GameError, game_error_handler)
 app.mount("/socket.io", socketio_asgi)

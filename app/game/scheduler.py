@@ -75,6 +75,15 @@ async def should_start_scoring(redis: Redis, snapshot: RoomSnapshot, now: int) -
     return all(p.uuid in submitted for p in snapshot.participants)
 
 
+def should_reset(snapshot: RoomSnapshot, *, now: int) -> bool:
+    """`result → idle` 판정. 결과 표시 시간이 끝나면 자동으로 되돌아간다."""
+    return (
+        snapshot.phase == Phase.RESULT
+        and snapshot.result_deadline is not None
+        and now >= snapshot.result_deadline
+    )
+
+
 async def should_start_result(redis: Redis, snapshot: RoomSnapshot) -> bool:
     """`scoring → result` 판정. 대기(`pending`) 중인 제출이 하나도 없어야 한다.
 
@@ -86,6 +95,24 @@ async def should_start_result(redis: Redis, snapshot: RoomSnapshot) -> bool:
     if not records:
         return False
     return not any(r.status == SubmissionStatus.PENDING for r in records.values())
+
+
+async def reset_room(redis: Redis, round_id: str | None) -> None:
+    """`round:{id}:*`를 명시적으로 지우고 `room:*`을 초기화한다.
+
+    TTL 만료에 의존하지 않는다(SPEC 6장) — 결과 화면을 보던 클라이언트가
+    떠난 뒤에도 이미지가 남아 있으면 안 된다(F-4). 관리자 리셋(강제, 락 없음)과
+    자동 리셋(스케줄러, 락 보호) 양쪽이 이 함수를 공유한다.
+    """
+    if round_id:
+        pattern = keys.round_scan_pattern(round_id)
+        # SCAN은 값이 아니라 키 이름만 본다. 제출 기록(해시)과 이미지(bytes
+        # 문자열)가 서로 다른 클라이언트로 쓰였어도 같은 물리 DB에 있어 이
+        # 클라이언트 하나로 전부 찾아 지울 수 있다.
+        async for key in redis.scan_iter(match=pattern):
+            await redis.delete(key)
+
+    await redis.delete(keys.room_state(), keys.room_participants(), keys.room_slots())
 
 
 def new_round_id(now: int) -> str:
@@ -286,6 +313,16 @@ async def tick(state: Any) -> None:
                 fresh = await read_snapshot(redis)
                 if await should_start_result(redis, fresh):
                     await _finalize_round(redis, settings, fresh)
+        return
+
+    if should_reset(snapshot, now=now):
+        async with try_lock(redis, TRANSITION_LOCK) as got:
+            if got:
+                fresh = await read_snapshot(redis)
+                if should_reset(fresh, now=now_ms()):
+                    await reset_room(redis, fresh.round_id)
+                    await events.publish_room_reset(_sio(), reason="auto")
+                    await events.publish_room_state(_sio(), redis, settings.room_capacity)
 
 
 async def run_loop(state: Any) -> None:

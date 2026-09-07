@@ -202,20 +202,20 @@
   - 검증
     - [x] `pytest tests/integration/test_image_serving.py -q`
 
-- [ ] **T14. 자동 리셋 + `POST /api/admin/reset`** (S · 의존 T12·T13)
+- [x] **T14. 자동 리셋 + `POST /api/admin/reset`** (S · 의존 T12·T13)
   - 파일: `app/api/admin.py`, `app/game/scheduler.py`, `tests/integration/test_reset.py`
   - 수용 기준
-    - [ ] `result_deadline` 도달 시 `idle` 복귀 + `room:reset {reason:"auto"}`
-    - [ ] 관리자 호출 시 `{reason:"admin"}`, `X-Admin-Token` 불일치 → 401
-    - [ ] `round:{id}:*`를 **명시적 DELETE** — TTL 만료에 의존하지 않음
-    - [ ] 리셋 후 이미지 키 조회 시 0건
+    - [x] `result_deadline` 도달 시 `idle` 복귀 + `room:reset {reason:"auto"}`
+    - [x] 관리자 호출 시 `{reason:"admin"}`, `X-Admin-Token` 불일치 → 401
+    - [x] `round:{id}:*`를 **명시적 DELETE** — TTL 만료에 의존하지 않음
+    - [x] 리셋 후 이미지 키 조회 시 0건
   - 검증
-    - [ ] `pytest tests/integration/test_reset.py -q`
-    - [ ] `redis-cli KEYS 'emoselfie:round:*'` → 빈 결과
+    - [x] `pytest tests/integration/test_reset.py -q`
+    - [x] `redis-cli KEYS 'emoselfie:round:*'` → 빈 결과
 
 ### ✅ 체크포인트 E — 전 구간
-- [ ] `idle → collecting → playing → scoring → result → idle` 한 바퀴 자동 테스트 통과
-- [ ] 리셋 후 이미지 키가 사라짐
+- [x] `idle → collecting → playing → scoring → result → idle` 한 바퀴 자동 테스트 통과
+- [x] 리셋 후 이미지 키가 사라짐
 
 ---
 
