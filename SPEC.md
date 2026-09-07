@@ -209,8 +209,8 @@ class EmotionEngine(Protocol):
 
 | 메서드 | 경로 | 설명 | 성공 | 실패 |
 |---|---|---|---|---|
-| `GET` | `/api/state` | 현재 방 상태 + 내 참가 여부. 새로고침 복원용 | 200 | — |
-| `POST` | `/api/join` | 카메라 권한 허용 후 호출. 슬롯 획득 | 200 | 409 `ROOM_FULL` / 409 `GAME_IN_PROGRESS` |
+| `GET` | `/api/state` | 현재 방 상태 + 내 참가 여부. 새로고침 복원용 | 200 (방 상태 응답) | — |
+| `POST` | `/api/join` | 카메라 권한 허용 후 호출. 슬롯 획득 | 200 (방 상태 응답) | 409 `ROOM_FULL` / 409 `GAME_IN_PROGRESS` |
 | `POST` | `/api/start` | 접수 창 즉시 종료 | 204 | 403 `NOT_FIRST_JOINER` / 409 `WRONG_PHASE` |
 | `POST` | `/api/rounds/{round_id}/submissions` | multipart 이미지 업로드 | 202 | 409 `ALREADY_SUBMITTED` / 410 `DEADLINE_PASSED` / 413 `IMAGE_TOO_LARGE` / 400 `INVALID_IMAGE` |
 | `GET` | `/api/rounds/{round_id}/results` | 결과 목록 | 200 | 409 `NOT_READY` |
@@ -227,6 +227,38 @@ class EmotionEngine(Protocol):
 - 이미지 응답에는 `Cache-Control: no-store`.
 - 업로드 상한 10MB. 초과 시 본문을 끝까지 읽지 않고 거부한다.
 - **제출 판정 기준은 서버 수신 시각**이다. 클라이언트가 보낸 시각은 어떤 판단에도 쓰지 않는다.
+
+### 방 상태 응답 형태
+
+`GET /api/state`와 `POST /api/join`(200)은 **같은 본문**을 돌려준다. 입장 직후 상태를 한 번의 왕복으로 받게 하고, 클라이언트가 파싱 코드를 하나만 두게 하기 위한 것이다.
+
+```json
+{
+  "phase": "playing",
+  "participant_count": 3,
+  "capacity": 4,
+  "round_id": "r_01H...",
+  "collect_deadline": null,
+  "submit_deadline": 1788772650000,
+  "result_deadline": null,
+  "emotion": {"idx": 3, "label": "Surprise", "display": "놀람", "emoji": "😲", "color": "#8F66FF"},
+  "server_now": 1788772631000,
+  "me": {
+    "uuid": "3f2a...",
+    "participant_id": "p_1",
+    "joined": true,
+    "is_first_joiner": true,
+    "submitted": false
+  }
+}
+```
+
+- 최상위 필드는 10장 `room:state` 이벤트의 **상위집합**이다. 소켓 `room:state`는 방 전체 브로드캐스트라 1인용 값을 실을 수 없으므로, **공유 상태는 소켓·개인 상태는 이 응답**으로 갈랐다. `me`가 그 경계다.
+- `emotion`은 **`playing` 진입 이후에만** 채운다. 그전에는 `null`이다 — `collecting` 단계에서 내려주면 주제가 미리 새어나간다. 객체 형태는 아래 결과 응답의 것과 동일하다.
+- `round_id`와 각 `*_deadline`은 해당 단계가 아니면 `null`이다.
+- `me.joined`가 `false`면 쿠키 주인이 아직 참가자가 아니라는 뜻이고, 이때 `participant_id`도 `null`이다.
+- `me.is_first_joiner`는 "지금 시작" 버튼 노출 조건이다(DECISIONS C-3). 쿠키가 `HttpOnly`라 클라이언트가 스스로 판단할 수 없으므로 서버가 내린다.
+- `me.submitted`는 이 라운드에 제출을 확정했는지만 나타내는 boolean이다. 새로고침 시 촬영 화면과 대기 화면을 가르는 유일한 근거다.
 
 ### 결과 응답 형태
 
@@ -262,6 +294,7 @@ class EmotionEngine(Protocol):
 | `room:reset` | `idle` 복귀 | `{reason: "auto" \| "admin"}` |
 
 - 상태 변화는 전부 `room:state` 하나로 전달한다. 접수 창 연장도 이 이벤트의 `collect_deadline` 갱신으로 표현하며 별도 이벤트를 두지 않는다.
+- **`room:state`에는 1인용 값을 싣지 않는다.** 방 전체 브로드캐스트라 수신자마다 다른 값을 담을 수 없기 때문이다. `submitted`·`is_first_joiner`·`emotion` 같은 개인 상태는 9장의 **방 상태 응답**으로만 내려간다. 새로고침 복원이 `GET /api/state`를 거치는 이유가 이것이다.
 - 중간 제출 현황(`submission:status`)은 **발행하지 않는다** — MVP는 실시간 결과를 제외한다.
 - 배포 시 클라이언트는 `transports: ['websocket']`로 고정한다(롱폴링 폴백은 스티키 세션을 요구한다).
 

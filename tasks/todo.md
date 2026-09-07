@@ -58,8 +58,10 @@
   - 수용 기준
     - [ ] 쿠키 없으면 UUID v4 발급 — `HttpOnly`, `SameSite=Lax`, `Max-Age=1년`, `Secure`는 `COOKIE_SECURE`로 분기
     - [ ] 모든 응답에 `server_now` (epoch ms)
-    - [ ] 응답에 본인 uuid 포함 (쿠키가 HttpOnly라 클라가 못 읽음)
-    - [ ] `idle` 상태를 정상 반환
+    - [ ] **SPEC §9 "방 상태 응답 형태"를 그대로 반환** — `me.{uuid, participant_id, joined, is_first_joiner, submitted}` 포함
+    - [ ] `emotion`은 `playing` 진입 전까지 `null` (주제가 미리 새어나가지 않음)
+    - [ ] `round_id`·각 `*_deadline`은 해당 단계가 아니면 `null`
+    - [ ] `idle` 상태를 정상 반환 (`me.joined=false`, `me.participant_id=null`)
   - 검증
     - [ ] `pytest tests/integration/test_session.py -q`
     - [ ] `curl -i :8001/api/state` → Set-Cookie 속성 육안 확인
@@ -72,6 +74,7 @@
     - [ ] `playing` 이후 입장 시도 → 409 `GAME_IN_PROGRESS`
     - [ ] 같은 uuid 재입장은 슬롯을 추가 소모하지 않음
     - [ ] 첫 입장 시 `idle → collecting` 전이
+    - [ ] 200 응답이 `/api/state`와 **동일한 본문**(SPEC §9 방 상태 응답) — 첫 입장자는 `me.is_first_joiner=true`
   - 검증
     - [ ] `pytest tests/integration/test_join_concurrency.py -q`
     - [ ] **동시 5요청 → 정확히 4개만 200**, 나머지 `ROOM_FULL`
