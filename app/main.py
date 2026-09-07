@@ -10,7 +10,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health, session
+from app.api import health, room, session
+from app.api.errors import GameError, game_error_handler
 from app.config import get_settings
 from app.deps import create_redis
 
@@ -35,3 +36,5 @@ app = FastAPI(title="emoselfie-BE", lifespan=lifespan)
 app.add_middleware(session.UuidCookieMiddleware)
 app.include_router(health.router)
 app.include_router(session.router)
+app.include_router(room.router)
+app.add_exception_handler(GameError, game_error_handler)

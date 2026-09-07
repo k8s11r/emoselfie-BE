@@ -66,24 +66,24 @@
     - [x] `pytest tests/integration/test_session.py -q`
     - [x] `curl -i :8001/api/state` → Set-Cookie 속성 육안 확인
 
-- [ ] **T5. 슬롯 Lua + `POST /api/join`** (M · 의존 T3·T4) ← **가장 위험**
+- [x] **T5. 슬롯 Lua + `POST /api/join`** (M · 의존 T3·T4) ← **가장 위험**
   - 파일: `app/store/scripts/acquire_slot.lua`, `app/store/room.py`, `app/api/room.py`, `app/game/state.py`, `tests/integration/test_join_concurrency.py`
   - 수용 기준
-    - [ ] 슬롯 획득이 **Lua 1회 호출**로 완결 — 앱 코드에 read-then-write 없음
-    - [ ] 정원 초과 → 409 `ROOM_FULL`
-    - [ ] `playing` 이후 입장 시도 → 409 `GAME_IN_PROGRESS`
-    - [ ] 같은 uuid 재입장은 슬롯을 추가 소모하지 않음
-    - [ ] 첫 입장 시 `idle → collecting` 전이
-    - [ ] 200 응답이 `/api/state`와 **동일한 본문**(SPEC §9 방 상태 응답) — 첫 입장자는 `me.is_first_joiner=true`
+    - [x] 슬롯 획득이 **Lua 1회 호출**로 완결 — 앱 코드에 read-then-write 없음
+    - [x] 정원 초과 → 409 `ROOM_FULL`
+    - [x] `playing` 이후 입장 시도 → 409 `GAME_IN_PROGRESS`
+    - [x] 같은 uuid 재입장은 슬롯을 추가 소모하지 않음
+    - [x] 첫 입장 시 `idle → collecting` 전이
+    - [x] 200 응답이 `/api/state`와 **동일한 본문**(SPEC §9 방 상태 응답) — 첫 입장자는 `me.is_first_joiner=true`
   - 검증
-    - [ ] `pytest tests/integration/test_join_concurrency.py -q`
-    - [ ] **동시 5요청 → 정확히 4개만 200**, 나머지 `ROOM_FULL`
-    - [ ] 같은 uuid 20회 재입장 → 점유 수 1
+    - [x] `pytest tests/integration/test_join_concurrency.py -q`
+    - [x] **동시 5요청 → 정확히 4개만 200**, 나머지 `ROOM_FULL`
+    - [x] 같은 uuid 20회 재입장 → 점유 수 1
 
 ### ✅ 체크포인트 B — 입장 원자성
-- [ ] 동시 5요청 → 정확히 4개 성공 (자동 테스트)
-- [ ] 재입장이 슬롯을 소모하지 않음 (자동 테스트)
-- [ ] `GET /api/state`가 새로고침 복원에 필요한 필드를 모두 담고 있음
+- [x] 동시 5요청 → 정확히 4개 성공 (자동 테스트)
+- [x] 재입장이 슬롯을 소모하지 않음 (자동 테스트)
+- [x] `GET /api/state`가 새로고침 복원에 필요한 필드를 모두 담고 있음
 
 ---
 

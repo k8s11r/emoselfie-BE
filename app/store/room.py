@@ -7,12 +7,18 @@ Redis 해시를 도메인 값으로 옮기는 읽기만 둔다.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from pydantic import BaseModel
 from redis.asyncio import Redis
 
+from app.clock import now_ms
 from app.game.state import Phase
 from app.store import keys
+
+_ACQUIRE_SLOT_LUA = (Path(__file__).parent / "scripts" / "acquire_slot.lua").read_text(
+    encoding="utf-8"
+)
 
 
 class Participant(BaseModel):
@@ -88,3 +94,41 @@ async def has_submitted(redis: Redis, round_id: str | None, uuid: str) -> bool:
     if not round_id:
         return False
     return bool(await redis.hexists(keys.round_submissions(round_id), uuid))
+
+
+class SlotResult(BaseModel):
+    """슬롯 획득 결과. `code`가 OK가 아니면 입장이 거부된 것이다."""
+
+    code: str  # OK | ROOM_FULL | GAME_IN_PROGRESS
+    participant_id: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.code == "OK"
+
+
+async def acquire_slot(
+    redis: Redis,
+    *,
+    uuid: str,
+    capacity: int,
+    collect_window_ms: int,
+) -> SlotResult:
+    """정원 확인·재입장·슬롯 증가·참가자 등록을 Lua 한 번으로 끝낸다.
+
+    여기서 읽고 파이썬에서 판단한 뒤 다시 쓰면, 여러 Pod가 동시에 정원을
+    확인하고 동시에 증가시켜 정원을 넘긴다 (SPEC 6장).
+    """
+    code, participant_id = await redis.eval(
+        _ACQUIRE_SLOT_LUA,
+        3,
+        keys.room_state(),
+        keys.room_participants(),
+        keys.room_slots(),
+        uuid,
+        now_ms(),
+        capacity,
+        collect_window_ms,
+        keys.ROOM_TTL_SEC,
+    )
+    return SlotResult(code=code, participant_id=participant_id or None)
