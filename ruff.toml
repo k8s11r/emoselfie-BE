@@ -1,6 +1,9 @@
 target-version = "py312"
 line-length = 100
 
+# vendored 코드는 upstream과 diff 가능해야 한다. 손대지 않는다.
+extend-exclude = ["app/inference/arch.py"]
+
 [lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 

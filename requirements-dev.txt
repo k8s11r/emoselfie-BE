@@ -5,5 +5,6 @@ ruff==0.14.0
 pytest==8.4.2
 pytest-asyncio==1.2.0
 pytest-cov==7.0.0
+pytest-timeout==2.4.0  # 멈춘 테스트를 스택과 함께 실패로 바꾼다
 httpx==0.28.1          # fastapi.testclient가 요구
 aiohttp==3.13.2        # socketio.AsyncClient의 websocket 전송 (멀티 인스턴스 테스트)

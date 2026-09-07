@@ -155,26 +155,26 @@
     - [x] `pytest tests/integration/test_submission.py -q`
     - [x] **마감 1ms 후 도착 → 410**
 
-- [ ] **T11. `torch_engine` 실제 구현** (M · 의존 T9 — T10과 병렬 가능)
+- [x] **T11. `torch_engine` 실제 구현** (M · 의존 T9 — T10과 병렬 가능)
   - 파일: `app/inference/arch.py`(vendored), `app/inference/torch_engine.py`, `app/inference/face.py`, `tests/unit/test_torch_engine.py`
   - 수용 기준
-    - [ ] upstream `model_architectures.py`의 `Bottleneck`/`Conv2dSame`/`ResNet`/`ResNet50` vendoring — MIT 고지 + 출처 주석 보존, `LSTMPyTorch` 제외
-    - [ ] 런타임 원격 코드 `exec` 없음, startup 1회 로드 후 `/readyz` 200
-    - [ ] 파이프라인이 `p1/femo.py`와 동일: **최대 면적** 얼굴 crop → 224 NEAREST → RGB→BGR → `BGR_MEAN(91.4953, 103.8827, 131.0912)` 감산 → softmax
-    - [ ] `/255` 정규화·ImageNet mean/std를 추가하지 않음
-    - [ ] **얼굴 미검출 시 원본 폴백 없이 `no_face`**
-    - [ ] `run_in_executor` + 세마포어 2, 타임아웃 5초 → `failed`
-    - [ ] 가중치 경로는 `EMOTION_MODEL_PATH`·`FACE_DETECTOR_PATH` 우선, 없으면 폴백 다운로드. 가중치를 커밋하지 않음
-    - [ ] 예외 메시지·로그에 이미지 바이트·crop·경로 없음
+    - [x] upstream `model_architectures.py`의 `Bottleneck`/`Conv2dSame`/`ResNet`/`ResNet50` vendoring — MIT 고지 + 출처 주석 보존, `LSTMPyTorch` 제외
+    - [x] 런타임 원격 코드 `exec` 없음, startup 1회 로드 후 `/readyz` 200
+    - [x] 파이프라인이 `p1/femo.py`와 동일: **최대 면적** 얼굴 crop → 224 NEAREST → RGB→BGR → `BGR_MEAN(91.4953, 103.8827, 131.0912)` 감산 → softmax
+    - [x] `/255` 정규화·ImageNet mean/std를 추가하지 않음
+    - [x] **얼굴 미검출 시 원본 폴백 없이 `no_face`**
+    - [x] `run_in_executor` + 세마포어 2, 타임아웃 5초 → `failed`
+    - [x] 가중치 경로는 `EMOTION_MODEL_PATH`·`FACE_DETECTOR_PATH` 우선, 없으면 폴백 다운로드. 가중치를 커밋하지 않음
+    - [x] 예외 메시지·로그에 이미지 바이트·crop·경로 없음
   - 검증
-    - [ ] `design/assets/sample-selfie.png` → `Happiness ≈ 0.488` (±0.01)
-    - [ ] 확률 7개 합 = 1.0 ± 0.01
-    - [ ] 얼굴 없는 이미지 → `no_face`
+    - [x] `design/assets/sample-selfie.png` → `Happiness ≈ 0.488` (±0.01)
+    - [x] 확률 7개 합 = 1.0 ± 0.01
+    - [x] 얼굴 없는 이미지 → `no_face`
 
 ### ✅ 체크포인트 D — 제출·추론
-- [ ] 마감 이후 업로드가 410으로 거부되고 `missed`로 기록됨
-- [ ] 실제 엔진이 샘플 사진에서 검증된 확률을 재현
-- [ ] 게임 코드에 torch/mediapipe 임포트 없음
+- [x] 마감 이후 업로드가 410으로 거부되고 `missed`로 기록됨
+- [x] 실제 엔진이 샘플 사진에서 검증된 확률을 재현
+- [x] 게임 코드에 torch/mediapipe 임포트 없음
 
 ---
 

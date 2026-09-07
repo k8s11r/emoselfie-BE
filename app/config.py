@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     # 비우면 huggingface_hub / URL로 내려받는다.
     emotion_model_path: str = ""
     face_detector_path: str = ""
+    model_cache_dir: str = ""
+
+    # 테스트·개발에서 모델 로드를 건너뛴다. readyz는 503으로 남는다.
+    skip_model_load: bool = False
 
 
 @lru_cache

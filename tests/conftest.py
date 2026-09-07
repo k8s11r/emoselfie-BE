@@ -23,6 +23,9 @@ TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 # 가리키는 DB만 맞춘다. (환경변수가 .env보다 우선한다)
 os.environ["REDIS_URL"] = TEST_REDIS_URL
 
+# 게임 규칙 테스트는 FakeEngine으로 돈다. 매번 94MB 모델을 올릴 이유가 없다.
+os.environ.setdefault("SKIP_MODEL_LOAD", "true")
+
 
 @pytest_asyncio.fixture
 async def redis() -> AsyncIterator[Redis]:

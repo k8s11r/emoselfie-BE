@@ -15,8 +15,31 @@ from app.api.errors import GameError, game_error_handler
 from app.config import get_settings
 from app.deps import create_redis, create_redis_bytes
 from app.game import scheduler
+from app.inference.engine import EmotionEngine
 from app.realtime.server import asgi_app as socketio_asgi
 from app.realtime.server import bind_app_state, rebind_manager
+
+
+def _load_engine(settings) -> EmotionEngine | None:
+    """모델을 로드한다. 실패하면 readyz가 503으로 남아 트래픽을 받지 않는다.
+
+    SKIP_MODEL_LOAD=true면 건너뛴다 — 게임 규칙 테스트는 FakeEngine으로 돌고
+    매번 94MB 모델을 올릴 이유가 없다.
+    """
+    if settings.skip_model_load:
+        return None
+
+    # torch·mediapipe 임포트를 여기로 미룬다. 모델을 안 쓰는 경로에서 수 초를
+    # 낭비하지 않기 위해서다.
+    from app.inference.torch_engine import TorchEmotionEngine
+
+    engine = TorchEmotionEngine(
+        model_path=settings.emotion_model_path,
+        detector_path=settings.face_detector_path,
+        cache_dir=settings.model_cache_dir,
+    )
+    engine.load()
+    return engine
 
 
 @asynccontextmanager
@@ -35,6 +58,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     bind_app_state(app.state)
     rebind_manager(settings.redis_url)
 
+    # 모델은 프로세스당 1회 startup에서 로드한다 (BE 가이드 18장).
+    app.state.engine = _load_engine(settings)
+    app.state.model_ready = app.state.engine is not None
+
     # 각 Pod가 1초 주기로 마감을 감시한다. 실제 전이는 분산 락으로 1회만.
     watcher = scheduler.start(app.state.redis, settings)
 
@@ -42,6 +69,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await scheduler.stop(watcher)
+        if app.state.engine is not None:
+            app.state.engine.close()
         await app.state.redis.aclose()
         await app.state.redis_bytes.aclose()
 
