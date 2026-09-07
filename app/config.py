@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     room_capacity: int = 4
     disconnect_grace_sec: int = 15
 
+    # --- 업로드 (SPEC 9장) ---
+    max_upload_bytes: int = 10 * 1024 * 1024
+
     # --- 모델 가중치 경로 (DECISIONS L-10) ---
     # 비우면 huggingface_hub / URL로 내려받는다.
     emotion_model_path: str = ""

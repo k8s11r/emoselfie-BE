@@ -23,6 +23,18 @@ def create_redis(url: str) -> Redis:
     return Redis.from_url(url, decode_responses=True)
 
 
+def create_redis_bytes(url: str) -> Redis:
+    """이미지 바이트 전용 클라이언트.
+
+    기본 클라이언트는 decode_responses=True라 JPEG를 넣고 빼면 깨진다.
+    """
+    return Redis.from_url(url, decode_responses=False)
+
+
+def get_redis_bytes(request: Request) -> Redis:
+    return request.app.state.redis_bytes
+
+
 def get_redis(request: Request) -> Redis:
     """FastAPI 의존성. lifespan이 올려둔 클라이언트를 그대로 넘긴다."""
     return request.app.state.redis
@@ -36,3 +48,4 @@ def get_uuid(request: Request) -> str:
 # 라우터에서 쓰는 의존성 별칭. `x: RedisDep`처럼 애노테이션으로 받는다.
 RedisDep = Annotated[Redis, Depends(get_redis)]
 UuidDep = Annotated[str, Depends(get_uuid)]
+RedisBytesDep = Annotated[Redis, Depends(get_redis_bytes)]

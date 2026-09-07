@@ -14,6 +14,8 @@ from pydantic import BaseModel
 
 
 class SubmissionStatus(str, Enum):
+    # 업로드는 됐지만 아직 채점 전. 결과 응답에는 나타나지 않는다.
+    PENDING = "pending"
     OK = "ok"
     NO_FACE = "no_face"
     FAILED = "failed"

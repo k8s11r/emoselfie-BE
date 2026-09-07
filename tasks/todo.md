@@ -142,18 +142,18 @@
   - 검증
     - [x] `pytest tests/unit/test_engine_boundary.py -q`
 
-- [ ] **T10. `POST /api/rounds/{round_id}/submissions`** (M · 의존 T5·T8·T9)
+- [x] **T10. `POST /api/rounds/{round_id}/submissions`** (M · 의존 T5·T8·T9)
   - 파일: `app/api/submission.py`, `app/store/round.py`, `tests/integration/test_submission.py`
   - 수용 기준
-    - [ ] **서버 수신 시각**으로 마감 판정 — 클라이언트가 보낸 시각은 로그용으로도 쓰지 않음
-    - [ ] 마감 후 → 410 `DEADLINE_PASSED` + `missed` 기록
-    - [ ] 중복 제출 → 409 `ALREADY_SUBMITTED`
-    - [ ] 10MB 초과 → 본문을 끝까지 읽지 않고 413 `IMAGE_TOO_LARGE`
-    - [ ] 디코드 실패 → 400 `INVALID_IMAGE`
-    - [ ] 이미지를 Redis에 **TTL 120초**로 저장, 성공 시 202
+    - [x] **서버 수신 시각**으로 마감 판정 — 클라이언트가 보낸 시각은 로그용으로도 쓰지 않음
+    - [x] 마감 후 → 410 `DEADLINE_PASSED` + `missed` 기록
+    - [x] 중복 제출 → 409 `ALREADY_SUBMITTED`
+    - [x] 10MB 초과 → 본문을 끝까지 읽지 않고 413 `IMAGE_TOO_LARGE`
+    - [x] 디코드 실패 → 400 `INVALID_IMAGE`
+    - [x] 이미지를 Redis에 **TTL 120초**로 저장, 성공 시 202
   - 검증
-    - [ ] `pytest tests/integration/test_submission.py -q`
-    - [ ] **마감 1ms 후 도착 → 410**
+    - [x] `pytest tests/integration/test_submission.py -q`
+    - [x] **마감 1ms 후 도착 → 410**
 
 - [ ] **T11. `torch_engine` 실제 구현** (M · 의존 T9 — T10과 병렬 가능)
   - 파일: `app/inference/arch.py`(vendored), `app/inference/torch_engine.py`, `app/inference/face.py`, `tests/unit/test_torch_engine.py`
