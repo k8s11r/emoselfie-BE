@@ -1,0 +1,6 @@
+# TestClient의 lifespan은 별도 스레드(포털)에서 돈다. 마감 감시 루프
+# (app/game/scheduler.py)와 Socket.IO 핸들러가 전부 그 스레드에서 실행되는데,
+# coverage.py는 concurrency=thread를 켜지 않으면 메인 스레드만 추적한다 —
+# 실제로 실행된 코드가 "커버되지 않음"으로 잘못 표시된다.
+[run]
+concurrency = thread
