@@ -193,14 +193,14 @@
     - [x] **`round:finalized` 정확히 1회**
     - [x] 확률 동점 2건 → 먼저 제출한 쪽이 rank 1
 
-- [ ] **T13. `GET /api/rounds/{id}/images/{participant_id}`** (S · 의존 T12)
+- [x] **T13. `GET /api/rounds/{id}/images/{participant_id}`** (S · 의존 T12)
   - 파일: `app/api/result.py`, `tests/integration/test_image_serving.py`
   - 수용 기준
-    - [ ] `image/jpeg` + `Cache-Control: no-store`
-    - [ ] TTL 만료·리셋 후 → 404 `IMAGE_GONE`
-    - [ ] 결과 응답의 `image_url`과 경로가 일치
+    - [x] `image/jpeg` + `Cache-Control: no-store`
+    - [x] TTL 만료·리셋 후 → 404 `IMAGE_GONE`
+    - [x] 결과 응답의 `image_url`과 경로가 일치
   - 검증
-    - [ ] `pytest tests/integration/test_image_serving.py -q`
+    - [x] `pytest tests/integration/test_image_serving.py -q`
 
 - [ ] **T14. 자동 리셋 + `POST /api/admin/reset`** (S · 의존 T12·T13)
   - 파일: `app/api/admin.py`, `app/game/scheduler.py`, `tests/integration/test_reset.py`

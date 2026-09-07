@@ -1,15 +1,12 @@
-"""결과 조회 (SPEC 9장).
-
-결과 사진 서빙(`GET .../images/{participant_id}`)은 T13에서 이 파일에 더한다.
-"""
+"""결과 조회와 결과 사진 서빙 (SPEC 9장)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.api.errors import GameError
 from app.clock import now_ms
-from app.deps import RedisDep, UuidDep
+from app.deps import RedisBytesDep, RedisDep, UuidDep
 from app.game.result import RoundResult, build_round_result
 from app.game.state import Phase
 from app.store import round as round_store
@@ -45,3 +42,32 @@ async def get_results(round_id: str, uuid: UuidDep, redis: RedisDep) -> RoundRes
         excluded=excluded,
         viewer_uuid=uuid,
     )
+
+
+@router.get("/rounds/{round_id}/images/{participant_id}")
+async def get_image(
+    round_id: str, participant_id: str, redis: RedisDep, redis_bytes: RedisBytesDep
+) -> Response:
+    """결과 사진 바이트. 전원의 사진을 공개한다 (DECISIONS F-2) — 본인 것만이
+    아니다.
+
+    이미지는 결과 표시용으로만 TTL 120초로 둔다(F-1). 만료했든, 리셋(T14)으로
+    명시 삭제됐든, 요청한 round_id가 더 이상 현재 라운드가 아니든 결과는
+    같다 — 404 `IMAGE_GONE`. 어느 경로로 사라졌는지 클라이언트가 구분할 필요는
+    없다.
+    """
+    snapshot = await read_snapshot(redis)
+    if snapshot.round_id != round_id:
+        raise GameError(404, "IMAGE_GONE", "image is no longer available")
+
+    participant = next(
+        (p for p in snapshot.participants if p.participant_id == participant_id), None
+    )
+    if participant is None:
+        raise GameError(404, "IMAGE_GONE", "image is no longer available")
+
+    data = await round_store.get_image(redis_bytes, round_id, participant.uuid)
+    if data is None:
+        raise GameError(404, "IMAGE_GONE", "image is no longer available")
+
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})

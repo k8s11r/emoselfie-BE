@@ -44,6 +44,22 @@ async def redis() -> AsyncIterator[Redis]:
         await client.aclose()
 
 
+@pytest_asyncio.fixture
+async def redis_bytes(redis: Redis) -> AsyncIterator[Redis]:
+    """이미지 바이트 조회용. `redis`와 같은 DB를 가리키되 디코드하지 않는다.
+
+    `redis`에 의존해 DB flush 순서를 보장한다 — 이중으로 비우지 않는다. 앱의
+    `app.state.redis_bytes`를 테스트 코루틴에서 직접 쓰면 안 된다 — 그건
+    TestClient의 포털 스레드 루프에 묶여 있어 "attached to a different loop"로
+    깨진다(T4에서 겪은 것과 같은 문제).
+    """
+    client = Redis.from_url(TEST_REDIS_URL, decode_responses=False)
+    try:
+        yield client
+    finally:
+        await client.aclose()
+
+
 async def assert_all_keys_have_ttl(client: Redis) -> None:
     """SPEC 6장: 모든 키에 TTL을 둔다.
 
