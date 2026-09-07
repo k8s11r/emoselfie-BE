@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid as uuid_mod
 
 import pytest
@@ -109,10 +110,20 @@ def test_server_now_is_epoch_ms(client: TestClient) -> None:
 # --- 참가 중 상태 (T5 전이라 Redis를 직접 심는다) ---
 
 
-async def _seed_collecting(redis: Redis, uuids: list[str]) -> None:
+async def _seed_collecting(redis: Redis, uuids: list[str], *, deadline: int | None = None) -> None:
+    """접수 창이 열려 있는 상태를 심는다.
+
+    마감 감시 루프가 1초마다 도므로 마감 시각은 반드시 미래여야 한다.
+    과거로 두면 심자마자 playing으로 전이해 버린다.
+    """
+    now = int(time.time() * 1000)
     await redis.hset(
         keys.room_state(),
-        mapping={"phase": "collecting", "first_join_at": "1000", "collect_deadline": "21000"},
+        mapping={
+            "phase": "collecting",
+            "first_join_at": str(now),
+            "collect_deadline": str(deadline if deadline is not None else now + 600_000),
+        },
     )
     for i, u in enumerate(uuids, start=1):
         await redis.hset(
@@ -128,13 +139,14 @@ async def test_reports_participant_count_and_my_membership(
     client: TestClient, redis: Redis
 ) -> None:
     me_uuid = client.get("/api/state").json()["me"]["uuid"]
-    await _seed_collecting(redis, [me_uuid, "other-uuid"])
+    future = int(time.time() * 1000) + 600_000
+    await _seed_collecting(redis, [me_uuid, "other-uuid"], deadline=future)
 
     body = client.get("/api/state").json()
 
     assert body["phase"] == "collecting"
     assert body["participant_count"] == 2
-    assert body["collect_deadline"] == 21000
+    assert body["collect_deadline"] == future
     assert body["me"]["joined"] is True
     assert body["me"]["participant_id"] == "p_1"
 

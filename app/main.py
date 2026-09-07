@@ -1,6 +1,6 @@
 """FastAPI 앱과 라이프사이클.
 
-Socket.IO는 /socket.io에 마운트한다. 마감 감시 루프는 이후 태스크에서 붙는다.
+Socket.IO는 /socket.io에 마운트하고, 마감 감시 루프를 백그라운드로 띄운다.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from app.api import health, room, session
 from app.api.errors import GameError, game_error_handler
 from app.config import get_settings
 from app.deps import create_redis
+from app.game import scheduler
 from app.realtime.server import asgi_app as socketio_asgi
 from app.realtime.server import bind_app_state, rebind_manager
 
@@ -33,9 +34,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     bind_app_state(app.state)
     rebind_manager(settings.redis_url)
 
+    # 각 Pod가 1초 주기로 마감을 감시한다. 실제 전이는 분산 락으로 1회만.
+    watcher = scheduler.start(app.state.redis, settings)
+
     try:
         yield
     finally:
+        await scheduler.stop(watcher)
         await app.state.redis.aclose()
 
 

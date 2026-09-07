@@ -9,6 +9,7 @@ from app.api.schemas import RoomStateResponse
 from app.api.session import build_room_state
 from app.clock import now_ms
 from app.deps import RedisDep, UuidDep
+from app.game import scheduler
 from app.game.state import Phase
 from app.realtime.server import broadcast_room_state
 from app.store import keys
@@ -47,6 +48,10 @@ async def join(request: Request, uuid: UuidDep, redis: RedisDep) -> RoomStateRes
     # 참가자 수와 접수 마감이 바뀌었으니 전원에게 알린다.
     await broadcast_room_state()
 
+    # 정원이 찼다면 1초 주기를 기다리지 않고 즉시 판정한다. 스케줄러와 같은
+    # 락·재확인을 거치므로 전이는 여전히 1회다.
+    await scheduler.tick(redis, settings)
+
     return await build_room_state(redis, uuid, settings.room_capacity)
 
 
@@ -69,5 +74,6 @@ async def start(request: Request, uuid: UuidDep, redis: RedisDep) -> Response:
 
     await redis.hset(keys.room_state(), "collect_deadline", now_ms())
     await broadcast_room_state()
+    await scheduler.tick(redis, request.app.state.settings)
 
     return Response(status_code=204)

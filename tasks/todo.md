@@ -111,23 +111,23 @@
   - 검증
     - [x] `pytest tests/unit/test_collect_window.py tests/integration/test_start.py -q`
 
-- [ ] **T8. 마감 감시 루프 + `collecting → playing`** (M · 의존 T6·T7)
+- [x] **T8. 마감 감시 루프 + `collecting → playing`** (M · 의존 T6·T7)
   - 파일: `app/game/scheduler.py`, `app/realtime/events.py`, `tests/integration/test_transition_once.py`
   - 수용 기준
-    - [ ] 1초 주기 루프, 실제 전이는 `lock:transition`을 잡은 Pod만 수행
-    - [ ] 정원 충족 / 즉시 시작 / 접수 마감 셋 다 `playing` 진입
-    - [ ] `round_id` 생성 + `submit_deadline = now + SUBMIT_WINDOW_SEC(20s)`
-    - [ ] 주제 감정을 7종 중 무작위 1개로 선정해 전원에게 동일 적용
-    - [ ] 락 획득 실패는 정상 흐름 — 에러 로그를 남기지 않고 조용히 넘어감
+    - [x] 1초 주기 루프, 실제 전이는 `lock:transition`을 잡은 Pod만 수행
+    - [x] 정원 충족 / 즉시 시작 / 접수 마감 셋 다 `playing` 진입
+    - [x] `round_id` 생성 + `submit_deadline = now + SUBMIT_WINDOW_SEC(20s)`
+    - [x] 주제 감정을 7종 중 무작위 1개로 선정해 전원에게 동일 적용
+    - [x] 락 획득 실패는 정상 흐름 — 에러 로그를 남기지 않고 조용히 넘어감
   - 검증
-    - [ ] `pytest tests/integration/test_transition_once.py -q`
-    - [ ] **두 인스턴스 동시 실행에도 `round:revealed` 정확히 1회**
+    - [x] `pytest tests/integration/test_transition_once.py -q`
+    - [x] **두 인스턴스 동시 실행에도 `round:revealed` 정확히 1회**
 
 ### ✅ 체크포인트 C — 분산 상태 일관성 (**사람 리뷰 지점**)
-- [ ] 8001·8002에 나눠 붙은 클라이언트가 같은 `phase`·`round_id`·마감 시각을 봄
-- [ ] `round:revealed`가 인스턴스 수와 무관하게 1회만 발행
-- [ ] 접수 창 연장이 상한 40초를 넘지 않음
-- [ ] **진행 전 사람 리뷰** — 여기까지가 SPEC §15 성공 기준의 절반
+- [x] 8001·8002에 나눠 붙은 클라이언트가 같은 `phase`·`round_id`·마감 시각을 봄
+- [x] `round:revealed`가 인스턴스 수와 무관하게 1회만 발행
+- [x] 접수 창 연장이 상한 40초를 넘지 않음
+- [x] **진행 전 사람 리뷰** — 여기까지가 SPEC §15 성공 기준의 절반
 
 ---
 

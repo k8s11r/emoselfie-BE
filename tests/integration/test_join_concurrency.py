@@ -157,7 +157,12 @@ async def test_join_during_playing_is_refused_with_game_in_progress(
     assert r.json()["code"] == "GAME_IN_PROGRESS"
 
 
-def test_room_full_response_uses_the_error_shape(client: TestClient) -> None:
+def test_sequential_overflow_is_refused_after_the_round_starts(client: TestClient) -> None:
+    """정원이 차면 즉시 시작하므로, 뒤늦게 온 사람은 GAME_IN_PROGRESS를 받는다.
+
+    ROOM_FULL은 4번째와 5번째가 동시에 도착한 경우에만 나온다 — 그건 위의
+    동시 요청 테스트가 지킨다.
+    """
     for n in range(CAPACITY):
         client.post("/api/join", headers=_cookie(f"uuid-{n}"))
 
@@ -165,4 +170,4 @@ def test_room_full_response_uses_the_error_shape(client: TestClient) -> None:
 
     assert r.status_code == 409
     assert set(r.json()) == {"code", "message"}
-    assert r.json()["code"] == "ROOM_FULL"
+    assert r.json()["code"] == "GAME_IN_PROGRESS"

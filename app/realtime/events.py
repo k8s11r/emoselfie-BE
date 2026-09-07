@@ -15,10 +15,12 @@ from pydantic import BaseModel
 from redis.asyncio import Redis
 
 from app.clock import now_ms
+from app.game.emotions import Emotion
 from app.game.state import Phase
 from app.store import room
 
 ROOM_STATE = "room:state"
+ROUND_REVEALED = "round:revealed"
 
 
 class RoomStatePayload(BaseModel):
@@ -56,3 +58,28 @@ async def publish_room_state(
     """
     payload = await build_room_state_payload(redis, capacity)
     await sio.emit(ROOM_STATE, payload.model_dump(mode="json"), to=to)
+
+
+class RoundRevealedPayload(BaseModel):
+    """`playing` 진입 시 1회 발행 (SPEC 10장).
+
+    새로고침한 클라이언트는 이 이벤트를 다시 받지 못하므로, 주제는
+    `GET /api/state`로도 조회할 수 있어야 한다.
+    """
+
+    round_id: str
+    emotion: Emotion
+    submit_deadline: int
+    server_now: int
+
+
+async def publish_round_revealed(
+    sio: socketio.AsyncServer, *, round_id: str, emotion: Emotion, submit_deadline: int
+) -> None:
+    payload = RoundRevealedPayload(
+        round_id=round_id,
+        emotion=emotion,
+        submit_deadline=submit_deadline,
+        server_now=now_ms(),
+    )
+    await sio.emit(ROUND_REVEALED, payload.model_dump(mode="json"))
