@@ -180,18 +180,18 @@
 
 ## Phase 5 — 채점 → 결과 → 리셋
 
-- [ ] **T12. `playing → scoring → result` + `GET /api/rounds/{id}/results`** (M · 의존 T2·T8·T10)
+- [x] **T12. `playing → scoring → result` + `GET /api/rounds/{id}/results`** (M · 의존 T2·T8·T10)
   - 파일: `app/game/scheduler.py`, `app/api/result.py`, `tests/integration/test_finalize_once.py`
   - 수용 기준
-    - [ ] 전원 제출 또는 `submit_deadline` 도달 시 `scoring` 진입
-    - [ ] 전원 채점 완료 시 `result` + `result_deadline = now + RESULT_WINDOW_SEC(20s)`
-    - [ ] `round:finalized` 페이로드가 SPEC §9 결과 응답과 동일 형태
-    - [ ] `result`가 아니면 409 `NOT_READY`
-    - [ ] 순위 포인트(100/70/50/30)를 부여하지 않음
+    - [x] 전원 제출 또는 `submit_deadline` 도달 시 `scoring` 진입
+    - [x] 전원 채점 완료 시 `result` + `result_deadline = now + RESULT_WINDOW_SEC(20s)`
+    - [x] `round:finalized` 페이로드가 SPEC §9 결과 응답과 동일 형태
+    - [x] `result`가 아니면 409 `NOT_READY`
+    - [x] 순위 포인트(100/70/50/30)를 부여하지 않음
   - 검증
-    - [ ] `pytest tests/integration/test_finalize_once.py -q`
-    - [ ] **`round:finalized` 정확히 1회**
-    - [ ] 확률 동점 2건 → 먼저 제출한 쪽이 rank 1
+    - [x] `pytest tests/integration/test_finalize_once.py -q`
+    - [x] **`round:finalized` 정확히 1회**
+    - [x] 확률 동점 2건 → 먼저 제출한 쪽이 rank 1
 
 - [ ] **T13. `GET /api/rounds/{id}/images/{participant_id}`** (S · 의존 T12)
   - 파일: `app/api/result.py`, `tests/integration/test_image_serving.py`

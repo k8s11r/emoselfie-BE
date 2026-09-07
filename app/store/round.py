@@ -11,7 +11,7 @@ import json
 from pydantic import BaseModel
 from redis.asyncio import Redis
 
-from app.game.scoring import SubmissionStatus
+from app.game.scoring import ExcludedEntry, RankedEntry, SubmissionStatus
 from app.store import keys
 
 
@@ -45,3 +45,47 @@ async def put_image(redis_bytes: Redis, round_id: str, uuid: str, data: bytes) -
 
 async def get_image(redis_bytes: Redis, round_id: str, uuid: str) -> bytes | None:
     return await redis_bytes.get(keys.round_image(round_id, uuid))
+
+
+async def submitted_uuids(redis: Redis, round_id: str) -> set[str]:
+    """제출을 시도한 참가자 uuid 집합 (성공이든 늦어서 missed로 기록됐든).
+
+    `playing → scoring` 판정("전원 제출")에 쓴다. 값을 읽지 않고 필드
+    이름만 필요하므로 HKEYS로 충분하다.
+    """
+    return set(await redis.hkeys(keys.round_submissions(round_id)))
+
+
+def entries_from_records(
+    participants: list, records: dict[str, SubmissionRecord]
+) -> tuple[list[RankedEntry], list[ExcludedEntry]]:
+    """저장된 rank·target_score로 순위/제외 목록을 재구성한다.
+
+    채점 완료(finalize) 시점에 `rank_submissions`가 계산한 값을 제출 기록에
+    되먹인 것을 그대로 읽는다. `GET .../results`가 호출될 때마다 다시
+    정렬하지 않는다 — 정렬 로직은 `app/game/scoring.py`에 단 한 곳뿐이다.
+    """
+    ranked: list[RankedEntry] = []
+    excluded: list[ExcludedEntry] = []
+
+    for p in participants:
+        record = records.get(p.uuid)
+        if record is None:
+            continue
+        if record.rank is not None and record.target_score is not None and record.probs:
+            ranked.append(
+                RankedEntry(
+                    participant_id=p.participant_id,
+                    uuid=p.uuid,
+                    rank=record.rank,
+                    target_score=record.target_score,
+                    probs=record.probs,
+                )
+            )
+        else:
+            excluded.append(
+                ExcludedEntry(participant_id=p.participant_id, uuid=p.uuid, status=record.status)
+            )
+
+    ranked.sort(key=lambda e: e.rank)
+    return ranked, excluded

@@ -62,6 +62,9 @@ class FakeEngine:
                 probs=(probs if probs is not None else fallback) if status == "ok" else None,
             )
 
+    def close(self) -> None:
+        """네이티브 자원이 없다. 실제 엔진과 같은 lifespan 호출을 받되 아무 일도 하지 않는다."""
+
     async def predict(self, image_bytes: bytes) -> Prediction:
         if self._script:
             result = self._script[self._calls % len(self._script)]

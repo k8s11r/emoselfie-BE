@@ -50,7 +50,7 @@ async def join(request: Request, uuid: UuidDep, redis: RedisDep) -> RoomStateRes
 
     # 정원이 찼다면 1초 주기를 기다리지 않고 즉시 판정한다. 스케줄러와 같은
     # 락·재확인을 거치므로 전이는 여전히 1회다.
-    await scheduler.tick(redis, settings)
+    await scheduler.tick(request.app.state)
 
     return await build_room_state(redis, uuid, settings.room_capacity)
 
@@ -74,6 +74,6 @@ async def start(request: Request, uuid: UuidDep, redis: RedisDep) -> Response:
 
     await redis.hset(keys.room_state(), "collect_deadline", now_ms())
     await broadcast_room_state()
-    await scheduler.tick(redis, request.app.state.settings)
+    await scheduler.tick(request.app.state)
 
     return Response(status_code=204)

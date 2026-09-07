@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api import health, room, session, submission
+from app.api import health, result, room, session, submission
 from app.api.errors import GameError, game_error_handler
 from app.config import get_settings
 from app.deps import create_redis, create_redis_bytes
@@ -63,14 +63,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.model_ready = app.state.engine is not None
 
     # 각 Pod가 1초 주기로 마감을 감시한다. 실제 전이는 분산 락으로 1회만.
-    watcher = scheduler.start(app.state.redis, settings)
+    watcher = scheduler.start(app.state)
 
     try:
         yield
     finally:
         await scheduler.stop(watcher)
-        if app.state.engine is not None:
-            app.state.engine.close()
+        # EmotionEngine 프로토콜은 close()를 요구하지 않는다 — FakeEngine 같은
+        # 테스트 더블은 네이티브 자원이 없어 가질 필요가 없다. 실제 엔진만 닫는다.
+        close = getattr(app.state.engine, "close", None)
+        if close is not None:
+            close()
         await app.state.redis.aclose()
         await app.state.redis_bytes.aclose()
 
@@ -81,5 +84,6 @@ app.include_router(health.router)
 app.include_router(session.router)
 app.include_router(room.router)
 app.include_router(submission.router)
+app.include_router(result.router)
 app.add_exception_handler(GameError, game_error_handler)
 app.mount("/socket.io", socketio_asgi)

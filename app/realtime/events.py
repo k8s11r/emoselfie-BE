@@ -16,11 +16,13 @@ from redis.asyncio import Redis
 
 from app.clock import now_ms
 from app.game.emotions import Emotion
+from app.game.result import RoundResult
 from app.game.state import Phase
 from app.store import room
 
 ROOM_STATE = "room:state"
 ROUND_REVEALED = "round:revealed"
+ROUND_FINALIZED = "round:finalized"
 
 
 class RoomStatePayload(BaseModel):
@@ -83,3 +85,12 @@ async def publish_round_revealed(
         server_now=now_ms(),
     )
     await sio.emit(ROUND_REVEALED, payload.model_dump(mode="json"))
+
+
+async def publish_round_finalized(sio: socketio.AsyncServer, result: RoundResult) -> None:
+    """`result` 진입 시 1회 발행. 페이로드는 9장 결과 응답과 같은 형태다.
+
+    브로드캐스트라 `is_me`는 전원 False로 내려간다 (`build_round_result`의
+    `viewer_uuid=None` 호출 — `room:state`가 1인용 값을 뺀 것과 같은 제약).
+    """
+    await sio.emit(ROUND_FINALIZED, result.model_dump(mode="json"))
