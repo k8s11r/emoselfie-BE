@@ -11,13 +11,15 @@
 
 URL로 들어온 사람 중 카메라 권한을 허용한 **선착순 4명**이 하나의 감정 주제로 20초 안에 셀카를 제출하면, 7종 감정 확률을 계산해 순위와 함께 돌려주는 **1라운드 게임 서버**.
 
-DB 없이 **Redis만으로** 방·라운드·제출·이미지를 관리하며, 여러 Pod에 떠 있어도 하나의 게임처럼 동작해야 한다.
+DB 없이 **Redis만으로** 방·제출·이미지를 관리하며, 여러 Pod에 떠 있어도 하나의 게임처럼 동작해야 한다.
+방은 **수명을 갖고 여러 개가 공존**할 수 있으며, 한 사람의 조작이 다른 방·다른 사람의 진행을 건드리지 않아야 한다.
 
 ### 성공의 정의
 
-- 서로 다른 Pod에 붙은 참가자들이 같은 방·같은 라운드·같은 마감 시각을 본다
-- 동시에 5명이 입장을 시도하면 정확히 4명만 성공한다
-- 라운드 마감 처리가 Pod 수와 무관하게 정확히 1회만 실행된다
+- 같은 방의 참가자들은 서로 다른 Pod에 붙어 있어도 같은 phase·같은 마감 시각을 본다
+- 동시에 정원+1명이 입장을 시도하면 정확히 정원만큼만 성공한다
+- 동시에 두 명이 새 방을 열려 하면 **방은 하나만 생긴다**
+- 마감 처리가 Pod 수와 무관하게 방마다 정확히 1회만 실행된다
 - 제출 이미지는 어떤 경로로도 영구 저장되지 않는다
 
 ---
@@ -53,7 +55,7 @@ Redis:                  docker run -d --name emoselfie-redis -p 6379:6379 redis:
 포맷:                    ruff format app tests
 ```
 
-멀티 인스턴스(8001·8002)를 동시에 띄우는 것이 기본 개발 형태다. Redis pub/sub·분산 락·슬롯 원자성은 인스턴스 1개로는 검증되지 않는다.
+멀티 인스턴스(8001·8002)를 동시에 띄우는 것이 기본 개발 형태다. Redis pub/sub·분산 락·방 생성과 자리 획득의 원자성은 인스턴스 1개로는 검증되지 않는다.
 
 ---
 
@@ -66,22 +68,23 @@ app/
   deps.py            → 공통 의존성 (쿠키 UUID 추출 등)
   api/
     session.py       → 쿠키 발급, 상태 조회
-    room.py          → 입장, 즉시 시작
+    room.py          → 입장, 퇴장, 즉시 시작
     submission.py    → 이미지 업로드
     result.py        → 결과 조회, 결과 사진 서빙
     admin.py         → 리셋
     health.py        → healthz / readyz
   game/
     state.py         → 상태 머신 전이 규칙
-    scheduler.py     → 마감 감시 루프 (분산 락)
+    entry.py         → 입장 판단표 (생성·합류·거부)
+    scheduler.py     → 마감 감시 루프 (방별 분산 락)
     scoring.py       → 순위·정렬 규칙
     emotions.py      → 라벨 매핑 상수 (7장)
   store/
     keys.py          → Redis 키 네임스페이스
-    room.py          → 방·참가자·슬롯
-    round.py         → 라운드·제출·이미지
+    room.py          → 방·참가자·정원
+    submission.py    → 제출·이미지
     lock.py          → 분산 락
-    scripts/         → Lua 스크립트
+    scripts/         → Lua 스크립트 (입장·퇴장)
   realtime/
     server.py        → Socket.IO 서버, 연결/해제 핸들러
     events.py        → 이벤트 페이로드 모델과 발행 함수
@@ -91,36 +94,54 @@ app/
     face.py          → MediaPipe FaceDetector crop
 tests/
   unit/              → 채점·정렬·라벨매핑·마감판정
-  integration/       → Redis 필요 (슬롯 원자성, 분산 락, 상태 전이)
+  integration/       → Redis 필요 (입장 원자성, 분산 락, 상태 전이)
 ```
 
 **금지**: `femo_web.py`의 Gradio·matplotlib·URL 입력·monkeypatch를 옮겨오지 않는다. PoC에서 가져오는 것은 모델 종류·라벨 순서·전처리 방식·얼굴 crop 필요성이라는 **사실**뿐이다.
 
 ---
 
-## 5. 게임 상태 머신
+## 5. 방 생명주기와 상태 머신
 
-방은 하나뿐이며 전역 상태를 갖는다.
+**여러 방이 동시에 존재할 수 있다.** 각 방은 자기 상태를 가지며 단방향으로만 흐른다. 역전이가 없다는 것이 이 설계의 핵심이다.
 
-| phase | 의미 | 진입 조건 |
-|---|---|---|
-| `idle` | 참가자 0명, 접수 전 | 초기 상태, 리셋 완료 |
-| `collecting` | 접수 창 열림 | 첫 참가자 입장 |
-| `playing` | 주제 공개 + 촬영·제출 | 정원 충족 / 즉시 시작 / 접수 마감 |
-| `scoring` | 채점 진행 | 전원 제출 또는 제출 마감 |
-| `result` | 결과 공개 | 채점 완료 |
+| phase | 의미 |
+|---|---|
+| `collecting` | 모집 중. 방은 **첫 참가자와 함께 생성**되므로 이 상태로 시작한다 |
+| `playing` | 주제 공개 + 촬영·제출 |
+| `scoring` | 채점 진행 |
+| `result` | 결과 공개 |
+| `closed` | 종료. 새 참가자를 받지 않고 곧 회수된다 |
 
 ```
-idle ──첫 입장──→ collecting ──┬─ 정원 4명 충족 ─────┐
-                    │          ├─ POST /api/start ──┼──→ playing
-                    │          └─ collect_deadline ─┘
-                    └──참가자 0명(grace 후)──→ idle
+POST /api/join ──생성──→ collecting ──┬─ 정원 충족 ───────────────┐
+                                      ├─ POST .../start (방장) ───┼──→ playing
+                                      └─ collect_deadline ────────┘
 
 playing ──전원 제출 | submit_deadline──→ scoring ──채점 완료──→ result
-result ──result_deadline(20초) | 관리자 리셋──→ idle
+
+result      ──result_deadline(20초) | 전원 퇴장 | 관리자 리셋──→ closed
+collecting  ──참가자 0명(grace 후)────────────────────────────→ closed
 ```
 
-**타이밍 규칙**
+`idle`은 두지 않는다. 빈 방이 존재할 이유가 없기 때문이다.
+
+### 입장 판단표
+
+`POST /api/join` **하나**가 아래 표대로 생성·합류·거부를 판단한다. 방 생성 엔드포인트를 따로 두지 않으며, 새 접속자와 재참여자를 구분하지 않는다.
+
+| 살아 있는 방의 상태 | 처리 |
+|---|---|
+| 없음 / **모두 `result`** | 새 방을 만들고 요청자가 **방장**이 된다 |
+| `collecting` + 자리 있음 | 그 방에 합류 |
+| `collecting` + 정원 참 | 거부 `ROOM_FULL` |
+| 하나라도 `playing`·`scoring` | 거부 `GAME_IN_PROGRESS` |
+
+- **`result`인 방만 새 방 생성을 막지 않는다.** 게임이 이미 끝난 방이기 때문이며, 이 예외가 "결과를 보는 중에 다음 판이 열리는" 흐름을 성립시킨다.
+- 거부는 오류가 아니라 정상 흐름이다. 클라이언트는 안내 화면에 머물다가 사용자가 다시 누를 때 재시도한다. **서버가 자동으로 입장시키지 않는다.**
+- 이미 어떤 방에 속해 있으면 그 방의 상태를 그대로 돌려준다(재입장·새로고침).
+
+### 타이밍 규칙
 
 | 값 | 기본 | 환경변수 |
 |---|---|---|
@@ -134,33 +155,59 @@ result ──result_deadline(20초) | 관리자 리셋──→ idle
 | 이탈 grace | 15초 | `DISCONNECT_GRACE_SEC` |
 
 - 모든 마감은 **서버가 계산한 절대 시각(epoch ms)** 이며, 클라이언트 시각은 어떤 판단에도 쓰지 않는다.
-- 접수 창은 **사람이 들어올 때마다 연장**되며 상한을 넘지 않는다: `min(collect_deadline + EXTEND, first_join + MAX)` (DECISIONS C-1).
+- 접수 창은 **방 생성 시각**부터 시작하고, 사람이 들어올 때마다 연장되며 상한을 넘지 않는다: `min(collect_deadline + EXTEND, created_at + MAX)`.
   기준은 `now`가 아니라 **현재 마감 시각**이다. `now + EXTEND`로 잡으면 입장할수록 창이 짧아져 연장이 아니라 단축이 된다.
-- **재입장은 연장하지 않는다.** 새로 들어온 사람이 아니다 (B-3).
-- `playing` 이후 입장 시도는 거부한다(`GAME_IN_PROGRESS`).
+- **재입장은 연장하지 않는다.** 새로 들어온 사람이 아니다.
+- **정원은 방 생성 시점의 `ROOM_CAPACITY`를 방 레코드에 스냅샷한다.** 값을 바꾸고 서버를 재시작해도 진행 중인 방은 흔들리지 않고, 그 뒤 만들어지는 방부터 새 값을 쓴다. 정원 검사는 언제나 **환경변수가 아니라 방의 스냅샷 값**으로 한다.
+
+### 퇴장 규칙
+
+- **결과 건너뛰기는 그 방에서의 퇴장이다**(`POST /api/leave`). 참가자 목록에서 빠지며, 서버가 기록하므로 새로고침해도 되돌아가지 않는다.
+- 이미 확정된 제출·점수·사진은 그대로 남는다. 남은 사람의 결과 화면에는 나간 사람의 카드가 계속 보인다.
+- **전원이 퇴장하면 `result_deadline` 전이라도 즉시 `closed`한다.**
+- 한 번 나간 방의 결과로 되돌아갈 수 없다.
+- **한 사람은 동시에 하나의 방에만 속한다.** 새 방 입장은 이전 방에서 퇴장한 뒤에만 가능하다.
+
+### 방장 규칙
+
+- 방장은 **그 방을 만든 사람**이다. `room:{id}:state.host_uuid`에 보관한다.
+- 연결이 끊긴 뒤 `DISCONNECT_GRACE_SEC`가 지나면 그 방에서 **`joined_at`이 가장 빠른 남은 참가자**에게 위임한다. UUID 문자열 정렬이 아니다.
+- **원래 방장이 재접속해도 권한을 되돌려주지 않는다.**
+- **위임은 자리 회수와 분리한다.** 라운드 시작 후에는 자리를 회수하지 않지만, 방장 권한은 자리 유지 여부와 무관하게 넘긴다.
+- 위임할 참가자가 없으면 `host_uuid`를 비운다. 방이 `closed`되면 함께 사라진다.
+- 위임이 일어나면 그 방의 `room:state` 이벤트를 즉시 재발행한다 — 새 방장 화면에 "지금 시작"이 나타나야 한다.
 
 ---
 
 ## 6. Redis 키 스키마
 
-접두사 `emoselfie:`. **모든 키에 TTL을 둔다** — 서버가 죽어도 방이 영구히 잠기지 않아야 한다.
+접두사 `emoselfie:`. **모든 키에 TTL을 둔다** — 서버가 죽어도 방이 영구히 남지 않아야 한다. 유일한 예외는 방 ID 카운터다.
 
 | 키 | 타입 | 내용 | TTL |
 |---|---|---|---|
-| `room:state` | hash | `phase`, `round_id`, `emotion_idx`, `first_join_at`, `collect_deadline`, `submit_deadline`, `result_deadline` | 30분 |
-| `room:participants` | hash | `uuid` → JSON `{participant_id, joined_at, disconnected_at}` | 30분 |
-| `room:slots` | string | 점유 수 카운터 (Lua로 원자 증가) | 30분 |
-| `round:{round_id}:submissions` | hash | `uuid` → JSON `{submitted_at, status, probs[7], target_score, rank}` | 10분 |
-| `round:{round_id}:image:{uuid}` | string | JPEG 바이트 | **120초** |
+| `rooms:seq` | string | 방 ID 채번용 `INCR` 카운터 | **없음** (아래 참조) |
+| `rooms:live` | set | 살아 있는(=`closed`가 아닌) 방 ID 집합 | 30분 |
+| `room:{id}:state` | hash | `phase`, `capacity`, `host_uuid`, `created_at`, `collect_deadline`, `submit_deadline`, `result_deadline`, `emotion_idx` | 30분 |
+| `room:{id}:participants` | hash | `uuid` → JSON `{participant_id, joined_at, disconnected_at}` | 30분 |
+| `room:{id}:count` | string | 현재 인원 (Lua로 원자 증감) | 30분 |
+| `room:{id}:submissions` | hash | `uuid` → JSON `{submitted_at, status, probs[7], target_score, rank}` | 10분 |
+| `room:{id}:image:{uuid}` | string | JPEG 바이트 | **120초** |
+| `user:{uuid}:room` | string | 그 사용자가 속한 방 ID | 30분 |
 | `lock:{name}` | string | 분산 락 (`SET NX PX`) | 5초 |
+
+`rooms:seq`에 TTL을 두지 않는 이유는 **방 ID 재사용을 막기 위해서다.** 카운터가 만료되어 1부터 다시 채번되면, 아직 살아 있는 방과 ID가 겹쳐 참가자가 엉뚱한 방에 붙을 수 있다. 값은 정수 하나이므로 비용이 없다.
+
+방 ID는 `room-1`, `room-2` 형태의 순번이다. 화면에 작게 표시되며(DECISIONS A-10), 실기기 테스트에서 누가 어느 방에 있는지를 눈으로 가리는 근거가 된다.
 
 **원자성 규칙**
 
-- 슬롯 획득은 **Lua 스크립트 1회 호출**로 처리한다: 정원 확인 → 기존 참가자면 재입장 → 아니면 증가 + 참가자 등록. 애플리케이션 코드에서 read-then-write 하지 않는다.
-- 상태 전이(`collecting→playing`, `playing→scoring`, `scoring→result`, `result→idle`)는 **`lock:transition`을 잡은 Pod만** 수행한다. 락 획득 실패는 정상 흐름이며 조용히 넘어간다.
-- 마감 감시는 각 Pod가 1초 주기로 돌되, 실제 전이는 위 락으로 1회만 일어난다.
+- **입장은 Lua 스크립트 1회 호출**로 처리한다: `user:{uuid}:room` 확인(재입장) → `rooms:live`를 훑어 판단표 적용 → 생성 또는 합류 또는 거부. 애플리케이션 코드에서 read-then-write 하지 않는다.
+  방 생성이 이 스크립트 안에 있어야 한다. **두 사람이 동시에 재참여를 눌러도 방은 하나만 생겨야 한다.**
+- 상태 전이는 **`lock:room:{id}:transition`을 잡은 Pod만** 수행한다. 락 획득 실패는 정상 흐름이며 조용히 넘어간다.
+- 방장 위임도 같은 락으로 보호한다. 두 Pod가 동시에 위임하면 방장이 갈린다.
+- 마감 감시는 각 Pod가 1초 주기로 `rooms:live`를 훑되, 실제 전이는 위 락으로 방마다 1회만 일어난다.
 
-**리셋** — `result_deadline` 도달 또는 관리자 호출 시 `round:{id}:*`를 명시적으로 삭제하고 `room:*`을 초기화한다. TTL 만료에 의존하지 않는다.
+**종료 처리** — 방이 `closed`될 때 `rooms:live`에서 제거(`SREM`)하고, 그 방의 이미지 키와 속한 사용자들의 `user:{uuid}:room`을 명시적으로 삭제한다. 나머지 키는 TTL로 회수한다. **`rooms:live`에서 지우는 것이 가장 중요하다** — 남아 있으면 죽은 방이 새 방 생성을 영원히 막는다.
 
 ---
 
@@ -208,16 +255,18 @@ class EmotionEngine(Protocol):
 ## 9. HTTP API
 
 모든 응답은 JSON. 오류는 `{"code": "...", "message": "..."}`.
+**경로는 방 기준(room-scoped)이다.** 한 방이 곧 한 라운드이므로 별도의 라운드 식별자를 두지 않는다.
 
 | 메서드 | 경로 | 설명 | 성공 | 실패 |
 |---|---|---|---|---|
-| `GET` | `/api/state` | 현재 방 상태 + 내 참가 여부. 새로고침 복원용 | 200 (방 상태 응답) | — |
-| `POST` | `/api/join` | 카메라 권한 허용 후 호출. 슬롯 획득 | 200 (방 상태 응답) | 409 `ROOM_FULL` / 409 `GAME_IN_PROGRESS` |
-| `POST` | `/api/start` | 접수 창 즉시 종료 | 204 | 403 `NOT_FIRST_JOINER` / 409 `WRONG_PHASE` |
-| `POST` | `/api/rounds/{round_id}/submissions` | multipart 이미지 업로드, 필드명 `image` | 202 | 409 `ALREADY_SUBMITTED` / 410 `DEADLINE_PASSED` / 413 `IMAGE_TOO_LARGE` / 400 `INVALID_IMAGE` |
-| `GET` | `/api/rounds/{round_id}/results` | 결과 목록 | 200 | 409 `NOT_READY` |
-| `GET` | `/api/rounds/{round_id}/images/{participant_id}` | 결과 사진 바이트 | 200 `image/jpeg` | 404 `IMAGE_GONE` |
-| `POST` | `/api/admin/reset` | 강제 리셋. 헤더 `X-Admin-Token` | 204 | 401 |
+| `GET` | `/api/state` | 내가 속한 방의 상태. 새로고침 복원용 | 200 (방 상태 응답) | — |
+| `POST` | `/api/join` | 카메라 권한 허용 후 호출. 5장 판단표대로 생성·합류 | 200 (방 상태 응답) | 409 `ROOM_FULL` / 409 `GAME_IN_PROGRESS` |
+| `POST` | `/api/leave` | 결과 건너뛰기 = 퇴장 | 204 | 409 `NOT_IN_ROOM` |
+| `POST` | `/api/rooms/{room_id}/start` | 접수 창 즉시 종료. **방장 전용** | 204 | 403 `NOT_HOST` / 409 `WRONG_PHASE` |
+| `POST` | `/api/rooms/{room_id}/submissions` | multipart 이미지 업로드, 필드명 `image` | 202 | 403 `NOT_IN_ROOM` / 409 `ALREADY_SUBMITTED` / 410 `DEADLINE_PASSED` / 413 `IMAGE_TOO_LARGE` / 400 `INVALID_IMAGE` |
+| `GET` | `/api/rooms/{room_id}/results` | 결과 목록 | 200 | 403 `NOT_IN_ROOM` / 409 `NOT_READY` |
+| `GET` | `/api/rooms/{room_id}/images/{participant_id}` | 결과 사진 바이트 | 200 `image/jpeg` | 403 `NOT_IN_ROOM` / 404 `IMAGE_GONE` |
+| `POST` | `/api/admin/reset` | 모든 방 강제 종료. 헤더 `X-Admin-Token` | 204 | 401 |
 | `GET` | `/healthz` | liveness | 200 | — |
 | `GET` | `/readyz` | 모델 로드 완료 후 200 | 200 | 503 |
 
@@ -226,55 +275,60 @@ class EmotionEngine(Protocol):
 - 모든 요청에 대해 미들웨어가 쿠키를 확인하고, 없으면 UUID v4를 발급한다. 속성: `HttpOnly`, `SameSite=Lax`, `Max-Age=1년`, `Secure`는 `COOKIE_SECURE` 환경변수로 분기.
 - 쿠키가 `HttpOnly`라 클라이언트가 읽을 수 없으므로, **`/api/state`와 `/api/join` 응답에 본인 uuid를 포함**한다(닉네임 대용 표시).
 - 모든 응답에 `server_now`(epoch ms)를 포함해 클라이언트가 시계 오차를 보정하게 한다.
+- **자기가 속하지 않은 방의 자원에 접근하면 `NOT_IN_ROOM`으로 거부한다.** 방 ID를 알아도 남의 방 결과·사진을 볼 수 없다.
 - 이미지 응답에는 `Cache-Control: no-store`.
 - 업로드 상한 10MB. 초과 시 본문을 끝까지 읽지 않고 거부한다.
-- 업로드 multipart 필드명은 **`image`** 고정이다. 다른 이름으로 보내면 FastAPI가 422로 거부한다.
+- 업로드 multipart 필드명은 **`image`** 고정이다.
 - **제출 판정 기준은 서버 수신 시각**이다. 클라이언트가 보낸 시각은 어떤 판단에도 쓰지 않는다.
 
 ### 방 상태 응답 형태
 
-`GET /api/state`와 `POST /api/join`(200)은 **같은 본문**을 돌려준다. 입장 직후 상태를 한 번의 왕복으로 받게 하고, 클라이언트가 파싱 코드를 하나만 두게 하기 위한 것이다.
+`GET /api/state`와 `POST /api/join`(200)은 **같은 본문**을 돌려준다.
 
 ```json
 {
+  "room_id": "room-2",
   "phase": "playing",
   "participant_count": 3,
   "capacity": 4,
-  "round_id": "r_01H...",
   "collect_deadline": null,
   "submit_deadline": 1788772650000,
   "result_deadline": null,
+  "host_participant_id": "p_1",
   "emotion": {"idx": 3, "label": "Surprise", "display": "놀람", "emoji": "😲", "color": "#8F66FF"},
   "server_now": 1788772631000,
   "me": {
     "uuid": "3f2a...",
     "participant_id": "p_1",
     "joined": true,
-    "is_first_joiner": true,
+    "is_host": true,
     "submitted": false
-  }
+  },
+  "blocked_reason": null
 }
 ```
 
-- 최상위 필드는 10장 `room:state` 이벤트의 **상위집합**이다. 소켓 `room:state`는 방 전체 브로드캐스트라 1인용 값을 실을 수 없으므로, **공유 상태는 소켓·개인 상태는 이 응답**으로 갈랐다. `me`가 그 경계다.
-- `emotion`은 **`playing` 진입 이후에만** 채운다. 그전에는 `null`이다 — `collecting` 단계에서 내려주면 주제가 미리 새어나간다. 객체 형태는 아래 결과 응답의 것과 동일하다.
-- `round_id`와 각 `*_deadline`은 해당 단계가 아니면 `null`이다.
-- `me.joined`가 `false`면 쿠키 주인이 아직 참가자가 아니라는 뜻이고, 이때 `participant_id`도 `null`이다.
-- `me.is_first_joiner`는 "지금 시작" 버튼 노출 조건이다(DECISIONS C-3). 쿠키가 `HttpOnly`라 클라이언트가 스스로 판단할 수 없으므로 서버가 내린다.
-- `me.submitted`는 이 라운드에 제출을 확정했는지만 나타내는 boolean이다. 새로고침 시 촬영 화면과 대기 화면을 가르는 유일한 근거다.
+- 최상위 필드는 10장 `room:state` 이벤트의 **상위집합**이다. 소켓은 방 전체 브로드캐스트라 1인용 값을 실을 수 없으므로, **공유 상태는 소켓·개인 상태는 이 응답**으로 갈랐다. `me`가 그 경계다.
+- **어느 방에도 속하지 않았으면** `room_id`와 `phase`가 `null`, `me.joined`가 `false`다. 이 상태가 재참여 안내 화면의 조건이다.
+- `blocked_reason`은 직전 입장 시도가 거부된 이유(`ROOM_FULL` · `GAME_IN_PROGRESS`)이며, 그 외에는 `null`이다. 안내 화면의 문구를 가른다.
+- `capacity`는 **그 방의 스냅샷 값**이다. 환경변수 현재값이 아니다.
+- `emotion`은 **`playing` 진입 이후에만** 채운다. 그전에는 `null`이다 — `collecting`에서 내려주면 주제가 미리 새어나간다.
+- `host_participant_id`는 **공개 사실**이라 최상위에 둔다. 소켓 `room:state`에도 같은 필드가 실리므로, 클라이언트는 재조회 없이 자신의 `me.participant_id`와 대조해 방장 여부를 실시간으로 판단할 수 있다. 방장이 없으면 `null`이다.
+- `me.is_host`는 조회 시점의 편의값이다. **실시간 판단은 `host_participant_id` 대조로** 한다.
+- `me.submitted`는 이 방에 제출을 확정했는지만 나타낸다. 새로고침 시 촬영 화면과 대기 화면을 가르는 유일한 근거다.
 
 ### 결과 응답 형태
 
 ```json
 {
-  "round_id": "r_01H...",
+  "room_id": "room-1",
   "emotion": {"idx": 3, "label": "Surprise", "display": "놀람", "emoji": "😲", "color": "#8F66FF"},
   "result_deadline": 1788772650000,
   "server_now": 1788772631000,
   "ranked": [
     {"participant_id": "p_1", "uuid": "3f2a...", "rank": 1, "target_score": 48.8,
      "probs": [0.086,0.488,0.101,0.016,0.022,0.205,0.081],
-     "image_url": "/api/rounds/r_01H.../images/p_1", "is_me": true}
+     "image_url": "/api/rooms/room-1/images/p_1", "is_me": true}
   ],
   "excluded": [
     {"participant_id": "p_4", "uuid": "9c1b...", "status": "missed"},
@@ -283,22 +337,28 @@ class EmotionEngine(Protocol):
 }
 ```
 
+**퇴장한 참가자의 카드는 결과에서 사라지지 않는다.** 제출은 이미 확정된 사실이므로, 남아 있는 사람의 화면에는 그대로 보인다. 퇴장은 참가자 목록에서 빠지는 것이지 기록을 지우는 것이 아니다.
+
 ---
 
 ## 10. Socket.IO 이벤트
 
-**서버 → 클라이언트 단방향.** 클라이언트는 소켓으로 아무것도 보내지 않는다(제출·시작은 HTTP). 인증은 핸드셰이크의 쿠키로 한다.
+**서버 → 클라이언트 단방향.** 클라이언트는 소켓으로 아무것도 보내지 않는다(입장·퇴장·제출·시작은 모두 HTTP). 인증은 핸드셰이크의 쿠키로 한다.
+
+**이벤트는 방별 룸으로 발행한다.** 입장하면 그 방의 룸에 join하고, 퇴장하거나 방이 닫히면 leave한다. 어느 방에도 속하지 않은 소켓은 어떤 방의 이벤트도 받지 않는다.
 
 | 이벤트 | 시점 | 페이로드 |
 |---|---|---|
-| `room:state` | 연결 직후, 그리고 상태·참가자·마감이 바뀔 때마다 | `{phase, participant_count, capacity, collect_deadline, submit_deadline, result_deadline, round_id, server_now}` |
-| `round:revealed` | `playing` 진입 | `{round_id, emotion{idx,label,display,emoji,color}, submit_deadline, server_now}` |
+| `room:state` | 룸 참여 직후, 그리고 상태·참가자·마감·방장이 바뀔 때마다 | `{room_id, phase, participant_count, capacity, collect_deadline, submit_deadline, result_deadline, host_participant_id, server_now}` |
+| `round:revealed` | `playing` 진입 | `{room_id, emotion{idx,label,display,emoji,color}, submit_deadline, server_now}` |
 | `round:finalized` | `result` 진입 | 9장의 결과 응답과 같은 형태. 단 `ranked[].is_me`는 **전원 `false`** (아래 참조) |
-| `room:reset` | `idle` 복귀 | `{reason: "auto" \| "admin"}` |
+| `room:closed` | 방 종료 | `{room_id, reason: "timeout" \| "empty" \| "admin"}` |
 
 - 상태 변화는 전부 `room:state` 하나로 전달한다. 접수 창 연장도 이 이벤트의 `collect_deadline` 갱신으로 표현하며 별도 이벤트를 두지 않는다.
-- **`room:state`에는 1인용 값을 싣지 않는다.** 방 전체 브로드캐스트라 수신자마다 다른 값을 담을 수 없기 때문이다. `submitted`·`is_first_joiner`·`emotion` 같은 개인 상태는 9장의 **방 상태 응답**으로만 내려간다. 새로고침 복원이 `GET /api/state`를 거치는 이유가 이것이다.
-- **`round:finalized`의 `is_me`도 같은 이유로 개인화하지 않는다.** 한 번 발행되는 브로드캐스트라 수신자마다 다른 값을 실을 수 없으므로 `ranked[]`의 모든 항목이 `is_me: false`로 내려간다. 본인 판별이 필요하면 `GET /api/state`(또는 `/api/join`) 응답의 `me.participant_id`를 `ranked[].participant_id`와 대조한다. 개인화된 `is_me`가 필요하면 `GET /api/rounds/{round_id}/results`를 호출한다 — 이 엔드포인트는 요청자별로 `is_me`를 정확히 채워 응답한다.
+- **`room:state`에는 1인용 값을 싣지 않는다.** 방 전체 브로드캐스트라 수신자마다 다른 값을 담을 수 없기 때문이다. `submitted`·`is_host`·`emotion` 같은 개인 상태는 9장의 **방 상태 응답**으로만 내려간다.
+- **`host_participant_id`는 공개 사실이므로 소켓에 싣는다.** 개인화가 아니라 "방장은 저 사람"이라는 방 전체의 사실이며, 수신자는 자신의 `participant_id`와 대조해 버튼 노출을 판단한다. 위임이 일어나면 즉시 재발행한다.
+- **`round:finalized`의 `is_me`도 같은 이유로 개인화하지 않는다.** 본인 판별이 필요하면 `me.participant_id`를 `ranked[].participant_id`와 대조하거나, `GET /api/rooms/{room_id}/results`를 호출한다 — 이 엔드포인트는 요청자별로 `is_me`를 채워 응답한다.
+- **한 사람이 두 방의 이벤트를 동시에 받는 일은 없다.** 한 사람은 하나의 방에만 속하고, 퇴장이 룸 leave를 동반하기 때문이다. 결과를 보다가 다음 방에 들어가면 그 순간 이전 방의 이벤트는 끊긴다.
 - 중간 제출 현황(`submission:status`)은 **발행하지 않는다** — MVP는 실시간 결과를 제외한다.
 - 배포 시 클라이언트는 `transports: ['websocket']`로 고정한다(롱폴링 폴백은 스티키 세션을 요구한다).
 
@@ -354,16 +414,27 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 | 계층 | 도구 | 대상 |
 |---|---|---|
 | 단위 | pytest | 채점·정렬·동점 처리, 라벨 매핑, 마감 판정, 접수 창 연장 계산 |
-| 통합 | pytest + 실제 Redis | 슬롯 원자성, 분산 락, 상태 전이, 마감 후 업로드 거부 |
+| 통합 | pytest + 실제 Redis | 입장 판단표와 원자성, 방 생성 경합, 분산 락, 상태 전이, 마감 후 업로드 거부 |
 | 수동 | 브라우저 | 카메라 권한 플로우, 4인 동시 진행 |
 
 **반드시 자동화할 것 (회귀하면 게임이 깨지는 것들)**
 
-- 동시 5요청 → 정확히 4개만 200, 나머지는 `ROOM_FULL`
-- 같은 uuid로 재입장 → 슬롯이 추가 소모되지 않음
-- 두 인스턴스가 동시에 마감을 감지 → `round:finalized`가 **1회만** 발행
+- 동시 `정원+1` 요청 → 정확히 정원만큼만 200, 나머지는 `ROOM_FULL` (정원은 하드코딩하지 말고 파라미터화한다)
+- 같은 uuid로 재입장 → 자리가 추가 소모되지 않음
+- **동시에 두 명이 새 방을 열려 함 → 방이 하나만 생기고 둘 다 그 방에 들어간다**
+- `playing`인 방이 있는 동안의 입장 → 새 방이 생기지 않고 `GAME_IN_PROGRESS`
+- 살아 있는 방이 모두 `result`일 때의 입장 → 새 방이 생기고 요청자가 방장이며 인원이 1이다
+- 두 인스턴스가 동시에 마감을 감지 → `round:finalized`가 방마다 **1회만** 발행
 - 마감 1ms 후 도착한 업로드 → 410
 - 확률 동점 2건 → 먼저 제출한 쪽이 rank 1
+- 방장 이탈 후 grace 경과 → `joined_at`이 가장 빠른 남은 참가자가 방장이 된다
+- 원래 방장이 재접속해도 방장으로 돌아오지 않는다
+- 비방장의 `POST /api/rooms/{id}/start` → 403 `NOT_HOST`
+- **한 명이 퇴장해도 다른 참가자의 방 상태는 변하지 않는다**
+- **전원 퇴장 → `result_deadline` 전이라도 방이 `closed`되고 `rooms:live`에서 빠진다**
+- 남의 방 결과·사진 조회 → 403 `NOT_IN_ROOM`
+- `ROOM_CAPACITY`를 바꿔도 **이미 만들어진 방의 정원은 그대로**다 (스냅샷 회귀)
+- 라운드 중 방장이 이탈해도 자리는 회수되지 않는다 (B-2 회귀)
 
 카메라·브라우저가 필요한 흐름은 자동화하지 않는다(비용 대비 효용 없음). `EmotionEngine`은 테스트에서 고정 확률을 반환하는 fake로 대체한다.
 
@@ -376,7 +447,10 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 - 상태를 바꾸는 모든 Redis 연산은 Lua 또는 분산 락으로 원자성을 보장한다
 - 모든 Redis 키에 TTL을 설정한다
 - 이미지는 메모리에서 처리하고, 결과 표시용으로만 Redis에 TTL 120초로 둔다
-- 라운드 종료·리셋 시 이미지 키를 **명시적으로 삭제**한다
+- 방이 `closed`될 때 이미지 키와 `rooms:live` 항목을 **명시적으로 삭제**한다
+- 정원 검사는 **방의 스냅샷 값**으로 한다. 환경변수를 직접 읽지 않는다
+- 방장 판정은 서버가 한다. 클라이언트가 보낸 "내가 방장" 주장을 신뢰하지 않는다
+- 자원 접근은 **요청자가 그 방에 속해 있는지**를 먼저 확인한다
 
 **Ask first**
 - HTTP·Socket 계약 변경 (FE SPEC이 이 문서를 참조한다)
@@ -387,7 +461,10 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 **Never**
 - 이미지 원본·base64·crop·식별 가능한 파생물을 로그에 남기기
 - 이미지를 PostgreSQL·오브젝트 스토리지·PV·임시 파일에 쓰기
-- 클라이언트가 보낸 점수·순위·제출 시각을 신뢰하기
+- 클라이언트가 보낸 점수·순위·제출 시각·방장 여부·방 ID 소속을 신뢰하기
+- 방을 되돌리는 전이를 만들기 (생명주기는 단방향이다)
+- `rooms:live`에서 지우지 않은 채 방을 종료하기 (죽은 방이 새 방 생성을 영원히 막는다)
+- 퇴장한 참가자의 확정된 제출·점수를 지우기 (남은 사람의 결과 화면이 깨진다)
 - 파일 선택 업로드 등 카메라 외 제출 경로를 열기
 - `femo_web.py`의 Gradio·matplotlib 코드를 서비스 코드로 옮기기
 - 얼굴 미검출 시 원본 전체로 재분석하기
@@ -396,12 +473,16 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 
 ## 15. Success Criteria
 
-- [ ] 8001·8002 두 인스턴스에 나눠 붙은 참가자가 같은 `phase`·`round_id`·마감 시각을 본다
-- [ ] 동시 5요청 중 정확히 4개만 입장에 성공한다
+- [ ] 8001·8002 두 인스턴스에 나눠 붙은 같은 방의 참가자가 같은 `phase`·`room_id`·마감 시각을 본다
+- [ ] 동시 `정원+1` 요청 중 정확히 정원만큼만 입장에 성공한다
+- [ ] 동시에 두 명이 새 방을 열려 해도 방은 하나만 생긴다
 - [ ] `round:finalized`가 인스턴스 수와 무관하게 정확히 1회 발행된다
 - [ ] 마감 이후 도착한 업로드가 410으로 거부되고 `missed`로 기록된다
 - [ ] 결과 응답의 확률 7개 합이 1.0 ± 0.01이고, 인덱스가 7장의 표와 일치한다
-- [ ] 결과 종료 20초 후 방이 `idle`로 돌아가고, 이미지 키가 사라진다
+- [ ] 결과 종료 20초 후 방이 `closed`되고, 이미지 키와 `rooms:live` 항목이 사라진다
+- [ ] 방장이 이탈하면 다음 순서 참가자에게 위임되고, 그 사람에게 `room:state`가 즉시 재발행된다
+- [ ] 한 사람이 결과를 건너뛰어도 **같은 방의 다른 사람 화면은 결과 그대로**다
+- [ ] 결과를 보는 중에 다른 사람이 만든 새 방이 열려도, 아직 나가지 않은 사람에게는 그 방의 이벤트가 오지 않는다
 - [ ] 서버를 재시작해도 Redis의 TTL로 모든 키가 결국 정리된다
 - [ ] 로그 전체를 `grep`해도 이미지 관련 바이트가 나오지 않는다
 
@@ -410,4 +491,5 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 ## 16. Open Questions
 
 - 접수 창 만료 시 참가자가 1명이면 그대로 시작한다(최소 인원 1명). 혼자 하는 판이 결과 화면에서 어색하지 않은지는 실제로 돌려봐야 한다
+- 결과를 끝까지 본 사람은 다음 방의 접수 창(20초)을 놓칠 수 있다. 방이 여러 개가 되면서 치명적이지는 않게 됐지만(다음 방을 다시 열면 된다), 실제로 얼마나 자주 어긋나는지는 관찰이 필요하다
 - `scoring` 단계의 상한 시간을 둘지 — 추론이 5초 타임아웃이고 세마포어 2이면 4명 기준 최악 10초. 현재는 상한 없이 "전원 채점 완료"로 전이한다
