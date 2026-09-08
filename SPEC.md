@@ -168,6 +168,25 @@ collecting  ──참가자 0명(grace 후)────────────�
 - 한 번 나간 방의 결과로 되돌아갈 수 없다.
 - **한 사람은 동시에 하나의 방에만 속한다.** 새 방 입장은 이전 방에서 퇴장한 뒤에만 가능하다.
 
+### 입장 방식 (자동 / 수동)
+
+**재참여는 본인의 명시적 의사표시여야 한다.** 새로고침은 의사표시가 아니다. 반대로 한 번도 방에 속한 적 없는 사람은 권한만 허용돼 있으면 버튼 없이 바로 들어가야 한다.
+
+이 구분을 **서버가 판단해 내려준다.** 클라이언트의 인메모리 값으로 판단하면 새로고침에 근거가 사라져 둘을 구분할 수 없다(BUG-03).
+
+| `me.entry_mode` | 조건 | 클라이언트 동작 |
+|---|---|---|
+| `auto` | 최근 방에 속한 이력이 없다 | 권한이 허용돼 있으면 **버튼 없이 바로 입장**한다 |
+| `manual` | 최근에 방을 나갔거나 속한 방이 종료됐다 | 재참여 화면에서 **버튼을 눌러야** 입장한다 |
+
+이력 플래그는 `user:{uuid}:recent_exit`이다.
+
+- **설정**: `POST /api/leave` 성공 시, 그리고 방이 `closed`될 때 그 방에 남아 있던 모든 참가자에게
+- **해제**: 입장에 성공하면 삭제한다
+- **TTL**: 30분 (방과 동일). 만료되면 다시 `auto`가 되며, 그만큼 시간이 지났다면 새로 온 사람과 다를 바 없다
+
+**방이 끝났다고 전원을 자동으로 다음 방에 넣지 않는다.** 그러면 아무도 원하지 않는데 게임이 계속 재시작된다.
+
 ### 방장 규칙
 
 - 방장은 **그 방을 만든 사람**이다. `room:{id}:state.host_uuid`에 보관한다.
@@ -193,6 +212,7 @@ collecting  ──참가자 0명(grace 후)────────────�
 | `room:{id}:submissions` | hash | `uuid` → JSON `{submitted_at, status, probs[7], target_score, rank}` | 10분 |
 | `room:{id}:image:{uuid}` | string | JPEG 바이트 | **120초** |
 | `user:{uuid}:room` | string | 그 사용자가 속한 방 ID | 30분 |
+| `user:{uuid}:recent_exit` | string | 최근 퇴장·방 종료 이력. 있으면 `entry_mode`가 `manual` | 30분 |
 | `lock:{name}` | string | 분산 락 (`SET NX PX`) | 5초 |
 
 `rooms:seq`에 TTL을 두지 않는 이유는 **방 ID 재사용을 막기 위해서다.** 카운터가 만료되어 1부터 다시 채번되면, 아직 살아 있는 방과 ID가 겹쳐 참가자가 엉뚱한 방에 붙을 수 있다. 값은 정수 하나이므로 비용이 없다.
@@ -302,7 +322,8 @@ class EmotionEngine(Protocol):
     "participant_id": "p_1",
     "joined": true,
     "is_host": true,
-    "submitted": false
+    "submitted": false,
+    "entry_mode": "manual"
   },
   "blocked_reason": null
 }
@@ -311,6 +332,7 @@ class EmotionEngine(Protocol):
 - 최상위 필드는 10장 `room:state` 이벤트의 **상위집합**이다. 소켓은 방 전체 브로드캐스트라 1인용 값을 실을 수 없으므로, **공유 상태는 소켓·개인 상태는 이 응답**으로 갈랐다. `me`가 그 경계다.
 - **어느 방에도 속하지 않았으면** `room_id`와 `phase`가 `null`, `me.joined`가 `false`다. 이 상태가 재참여 안내 화면의 조건이다.
 - `blocked_reason`은 직전 입장 시도가 거부된 이유(`ROOM_FULL` · `GAME_IN_PROGRESS`)이며, 그 외에는 `null`이다. 안내 화면의 문구를 가른다.
+- `me.entry_mode`는 **방에 속하지 않았을 때 클라이언트가 자동으로 입장해도 되는지**를 알려준다(5장). 방에 속해 있으면 의미가 없다. `blocked_reason`이 있으면 `entry_mode`와 무관하게 **자동 입장하지 않는다** — 거부된 직후 자동 재시도는 사용자 모르게 입장시키는 것과 같다.
 - `capacity`는 **그 방의 스냅샷 값**이다. 환경변수 현재값이 아니다.
 - `emotion`은 **`playing` 진입 이후에만** 채운다. 그전에는 `null`이다 — `collecting`에서 내려주면 주제가 미리 새어나간다.
 - `host_participant_id`는 **공개 사실**이라 최상위에 둔다. 소켓 `room:state`에도 같은 필드가 실리므로, 클라이언트는 재조회 없이 자신의 `me.participant_id`와 대조해 방장 여부를 실시간으로 판단할 수 있다. 방장이 없으면 `null`이다.
@@ -433,6 +455,10 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 - **한 명이 퇴장해도 다른 참가자의 방 상태는 변하지 않는다**
 - **전원 퇴장 → `result_deadline` 전이라도 방이 `closed`되고 `rooms:live`에서 빠진다**
 - 남의 방 결과·사진 조회 → 403 `NOT_IN_ROOM`
+- 퇴장 직후 `GET /api/state` → `entry_mode`가 `manual`이다
+- 이력이 없는 UUID → `entry_mode`가 `auto`다
+- 입장 성공 → `user:{uuid}:recent_exit`이 지워지고 다음 조회에서 `auto`로 돌아온다
+- 방이 `closed`될 때 **남아 있던 참가자 전원**에게 이력 플래그가 설정된다
 - `ROOM_CAPACITY`를 바꿔도 **이미 만들어진 방의 정원은 그대로**다 (스냅샷 회귀)
 - 라운드 중 방장이 이탈해도 자리는 회수되지 않는다 (B-2 회귀)
 
@@ -451,6 +477,7 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 - 정원 검사는 **방의 스냅샷 값**으로 한다. 환경변수를 직접 읽지 않는다
 - 방장 판정은 서버가 한다. 클라이언트가 보낸 "내가 방장" 주장을 신뢰하지 않는다
 - 자원 접근은 **요청자가 그 방에 속해 있는지**를 먼저 확인한다
+- 자동 입장 가능 여부는 **서버가 판단해 내려준다**. 클라이언트가 스스로 추론하게 두지 않는다
 
 **Ask first**
 - HTTP·Socket 계약 변경 (FE SPEC이 이 문서를 참조한다)
@@ -482,6 +509,8 @@ def rank_submissions(subs: list[Submission], emotion_idx: int) -> RankedResult:
 - [ ] 결과 종료 20초 후 방이 `closed`되고, 이미지 키와 `rooms:live` 항목이 사라진다
 - [ ] 방장이 이탈하면 다음 순서 참가자에게 위임되고, 그 사람에게 `room:state`가 즉시 재발행된다
 - [ ] 한 사람이 결과를 건너뛰어도 **같은 방의 다른 사람 화면은 결과 그대로**다
+- [ ] 방을 나온 사람이 새로고침해도 `entry_mode`가 `manual`이라 자동으로 입장하지 않는다
+- [ ] 방이 종료되면 남아 있던 참가자 전원이 `manual`이 되어, 아무도 자동으로 다음 방에 들어가지 않는다
 - [ ] 결과를 보는 중에 다른 사람이 만든 새 방이 열려도, 아직 나가지 않은 사람에게는 그 방의 이벤트가 오지 않는다
 - [ ] 서버를 재시작해도 Redis의 TTL로 모든 키가 결국 정리된다
 - [ ] 로그 전체를 `grep`해도 이미지 관련 바이트가 나오지 않는다
