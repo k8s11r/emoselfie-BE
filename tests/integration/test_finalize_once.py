@@ -108,6 +108,63 @@ async def _run_round(
 # --- 단일 인스턴스: 전이·채점·응답 형태 ---
 
 
+async def test_deadline_fields_are_null_outside_their_own_phase(
+    client: TestClient, redis: Redis
+) -> None:
+    """SPEC 9장: "round_id와 각 *_deadline은 해당 단계가 아니면 null이다".
+
+    collecting에서 쓰인 collect_deadline이 playing 전이 후에도 Redis 해시에
+    남아 있으면(HSET은 언급 안 된 필드를 지우지 않는다) 이 계약이 깨진다.
+    실제로 FE 통합 검증에서 phase=playing인데 collect_deadline이 null이
+    아닌 채로 나온 것이 발견됐다.
+    """
+    img = _jpeg((40, 41, 42))
+    client.app.state.engine = _ScriptedEngine({img: Prediction(status="ok", probs=[1 / 7] * 7)})
+
+    client.post("/api/join", headers=_cookie("u1"))
+    collecting_state = client.get("/api/state", headers=_cookie("u1")).json()
+    assert collecting_state["phase"] == "collecting"
+    assert collecting_state["collect_deadline"] is not None  # 여기서는 있어야 정상
+
+    client.post("/api/start", headers=_cookie("u1"))
+    playing_state = client.get("/api/state", headers=_cookie("u1")).json()
+    assert playing_state["phase"] == "playing"
+    assert playing_state["collect_deadline"] is None, playing_state
+    assert playing_state["submit_deadline"] is not None
+
+    round_id = playing_state["round_id"]
+    r = client.post(
+        f"/api/rounds/{round_id}/submissions",
+        headers=_cookie("u1"),
+        files={"image": ("s.jpg", img, "image/jpeg")},
+    )
+    assert r.status_code == 202
+
+    deadline = time.monotonic() + 6.0
+    scoring_state = None
+    while time.monotonic() < deadline:
+        scoring_state = client.get("/api/state", headers=_cookie("u1")).json()
+        if scoring_state["phase"] in ("scoring", "result"):
+            break
+        await asyncio.sleep(0.2)
+    assert scoring_state is not None and scoring_state["phase"] in ("scoring", "result")
+    assert scoring_state["collect_deadline"] is None, scoring_state
+    if scoring_state["phase"] == "scoring":
+        assert scoring_state["submit_deadline"] is None, scoring_state
+
+    deadline = time.monotonic() + 6.0
+    result_state = None
+    while time.monotonic() < deadline:
+        result_state = client.get("/api/state", headers=_cookie("u1")).json()
+        if result_state["phase"] == "result":
+            break
+        await asyncio.sleep(0.2)
+    assert result_state is not None and result_state["phase"] == "result"
+    assert result_state["collect_deadline"] is None, result_state
+    assert result_state["submit_deadline"] is None, result_state
+    assert result_state["result_deadline"] is not None
+
+
 async def test_all_submitted_reaches_result(client: TestClient, redis: Redis) -> None:
     img = _jpeg((10, 20, 30))
     round_id, state = await _run_round(

@@ -133,6 +133,10 @@ async def _start_round(redis: Redis, settings: Settings, snapshot: RoomSnapshot)
             "round_id": round_id,
             "emotion_idx": emotion_idx,
             "submit_deadline": submit_deadline,
+            # collecting에서 쓰인 값이 남아 있으면 안 된다 — HSET은 언급하지
+            # 않은 필드를 지우지 않으므로 명시적으로 비운다 (SPEC 9장:
+            # "각 *_deadline은 해당 단계가 아니면 null이다").
+            "collect_deadline": "",
         },
     )
     await redis.expire(keys.room_state(), keys.ROOM_TTL_SEC)
@@ -160,7 +164,14 @@ async def _start_scoring(redis: Redis, settings: Settings, snapshot: RoomSnapsho
                 round_store.SubmissionRecord(submitted_at=now, status=SubmissionStatus.MISSED),
             )
 
-    await redis.hset(keys.room_state(), "phase", Phase.SCORING.value)
+    await redis.hset(
+        keys.room_state(),
+        mapping={
+            "phase": Phase.SCORING.value,
+            # playing에서 쓰인 값이다. scoring에서는 더 이상 유효하지 않다.
+            "submit_deadline": "",
+        },
+    )
     await redis.expire(keys.room_state(), keys.ROOM_TTL_SEC)
     await events.publish_room_state(_sio(), redis, settings.room_capacity)
 

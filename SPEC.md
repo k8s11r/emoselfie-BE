@@ -214,7 +214,7 @@ class EmotionEngine(Protocol):
 | `GET` | `/api/state` | 현재 방 상태 + 내 참가 여부. 새로고침 복원용 | 200 (방 상태 응답) | — |
 | `POST` | `/api/join` | 카메라 권한 허용 후 호출. 슬롯 획득 | 200 (방 상태 응답) | 409 `ROOM_FULL` / 409 `GAME_IN_PROGRESS` |
 | `POST` | `/api/start` | 접수 창 즉시 종료 | 204 | 403 `NOT_FIRST_JOINER` / 409 `WRONG_PHASE` |
-| `POST` | `/api/rounds/{round_id}/submissions` | multipart 이미지 업로드 | 202 | 409 `ALREADY_SUBMITTED` / 410 `DEADLINE_PASSED` / 413 `IMAGE_TOO_LARGE` / 400 `INVALID_IMAGE` |
+| `POST` | `/api/rounds/{round_id}/submissions` | multipart 이미지 업로드, 필드명 `image` | 202 | 409 `ALREADY_SUBMITTED` / 410 `DEADLINE_PASSED` / 413 `IMAGE_TOO_LARGE` / 400 `INVALID_IMAGE` |
 | `GET` | `/api/rounds/{round_id}/results` | 결과 목록 | 200 | 409 `NOT_READY` |
 | `GET` | `/api/rounds/{round_id}/images/{participant_id}` | 결과 사진 바이트 | 200 `image/jpeg` | 404 `IMAGE_GONE` |
 | `POST` | `/api/admin/reset` | 강제 리셋. 헤더 `X-Admin-Token` | 204 | 401 |
@@ -228,6 +228,7 @@ class EmotionEngine(Protocol):
 - 모든 응답에 `server_now`(epoch ms)를 포함해 클라이언트가 시계 오차를 보정하게 한다.
 - 이미지 응답에는 `Cache-Control: no-store`.
 - 업로드 상한 10MB. 초과 시 본문을 끝까지 읽지 않고 거부한다.
+- 업로드 multipart 필드명은 **`image`** 고정이다. 다른 이름으로 보내면 FastAPI가 422로 거부한다.
 - **제출 판정 기준은 서버 수신 시각**이다. 클라이언트가 보낸 시각은 어떤 판단에도 쓰지 않는다.
 
 ### 방 상태 응답 형태
@@ -292,11 +293,12 @@ class EmotionEngine(Protocol):
 |---|---|---|
 | `room:state` | 연결 직후, 그리고 상태·참가자·마감이 바뀔 때마다 | `{phase, participant_count, capacity, collect_deadline, submit_deadline, result_deadline, round_id, server_now}` |
 | `round:revealed` | `playing` 진입 | `{round_id, emotion{idx,label,display,emoji,color}, submit_deadline, server_now}` |
-| `round:finalized` | `result` 진입 | 9장의 결과 응답과 동일한 형태 |
+| `round:finalized` | `result` 진입 | 9장의 결과 응답과 같은 형태. 단 `ranked[].is_me`는 **전원 `false`** (아래 참조) |
 | `room:reset` | `idle` 복귀 | `{reason: "auto" \| "admin"}` |
 
 - 상태 변화는 전부 `room:state` 하나로 전달한다. 접수 창 연장도 이 이벤트의 `collect_deadline` 갱신으로 표현하며 별도 이벤트를 두지 않는다.
 - **`room:state`에는 1인용 값을 싣지 않는다.** 방 전체 브로드캐스트라 수신자마다 다른 값을 담을 수 없기 때문이다. `submitted`·`is_first_joiner`·`emotion` 같은 개인 상태는 9장의 **방 상태 응답**으로만 내려간다. 새로고침 복원이 `GET /api/state`를 거치는 이유가 이것이다.
+- **`round:finalized`의 `is_me`도 같은 이유로 개인화하지 않는다.** 한 번 발행되는 브로드캐스트라 수신자마다 다른 값을 실을 수 없으므로 `ranked[]`의 모든 항목이 `is_me: false`로 내려간다. 본인 판별이 필요하면 `GET /api/state`(또는 `/api/join`) 응답의 `me.participant_id`를 `ranked[].participant_id`와 대조한다. 개인화된 `is_me`가 필요하면 `GET /api/rounds/{round_id}/results`를 호출한다 — 이 엔드포인트는 요청자별로 `is_me`를 정확히 채워 응답한다.
 - 중간 제출 현황(`submission:status`)은 **발행하지 않는다** — MVP는 실시간 결과를 제외한다.
 - 배포 시 클라이언트는 `transports: ['websocket']`로 고정한다(롱폴링 폴백은 스티키 세션을 요구한다).
 

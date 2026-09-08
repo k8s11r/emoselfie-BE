@@ -32,13 +32,25 @@ def test_first_joiner_can_end_the_collect_window(client: TestClient) -> None:
 
 
 async def test_start_pulls_the_deadline_to_now(client: TestClient, redis: Redis) -> None:
+    """`/api/start`는 마감 시각을 지금으로 당긴다.
+
+    참가자 1명뿐인 방에서는 그 즉시 `should_start_round`가 참이 되므로,
+    `/api/start`가 안에서 부르는 즉시 판정(T8)이 같은 요청 안에서
+    `playing`까지 마쳐 버린다. 그래서 이 시점의 `collect_deadline`은
+    "당겨진 값"이 아니라 **이미 비워진 값**(SPEC 9장: 해당 단계가 아니면
+    null)이다 — `room:state`를 직접 읽어 그 사실 자체를 확인한다.
+    """
     client.post("/api/join", headers=_cookie("u-first"))
     before = int(await redis.hget(keys.room_state(), "collect_deadline"))
 
     client.post("/api/start", headers=_cookie("u-first"))
-    after = int(await redis.hget(keys.room_state(), "collect_deadline"))
 
-    assert after < before  # 전이 자체는 마감 감시 루프가 처리한다 (T8)
+    phase = await redis.hget(keys.room_state(), "phase")
+    assert phase == "playing", phase
+
+    after = await redis.hget(keys.room_state(), "collect_deadline")
+    assert after in (None, ""), after  # playing 전이로 비워졌다
+    assert before is not None
 
 
 def test_non_first_joiner_is_refused(client: TestClient) -> None:
